@@ -123,14 +123,22 @@ impl Desktop {
                 continue;
             };
 
+            let target_x = relative(&visible_x, columns.start)?;
+            let target_y = relative(&visible_y, rows.start)?;
+
+            // A fully visible output needs no intermediate copy
+            if visible_x == x && visible_y == y {
+                canvas
+                    .paint(&screen.image, target_x, target_y)
+                    .map_err(Error::Compose)?;
+                continue;
+            }
+
             let source_x = relative(&visible_x, x.start)?;
             let source_y = relative(&visible_y, y.start)?;
             let visible = screen
                 .crop_scaled(pixel_size(&x, &y)?, source_x, source_y)
                 .map_err(Error::Compose)?;
-
-            let target_x = relative(&visible_x, columns.start)?;
-            let target_y = relative(&visible_y, rows.start)?;
             canvas
                 .paint(&visible, target_x, target_y)
                 .map_err(Error::Compose)?;

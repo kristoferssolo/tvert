@@ -95,7 +95,7 @@ fn capture_from(
 
 fn capture_desktop(backend: &mut impl Backend) -> Result<CapturedImage, Error> {
     let frozen = backend.freeze_outputs()?;
-    Ok(compose(screens(frozen)?)?.into_image())
+    compose(screens(frozen)?)?.into_image()
 }
 
 fn capture_desktop_region(backend: &mut impl Backend) -> Result<Option<CapturedImage>, Error> {
@@ -109,7 +109,7 @@ fn capture_desktop_region(backend: &mut impl Backend) -> Result<Option<CapturedI
 
     let started = Instant::now();
     let desktop = compose(screens)?;
-    debug!(elapsed = ?&started.elapsed(), "desktop composition finished");
+    debug!(elapsed = ?&started.elapsed(), "desktop layout finished");
 
     let started = Instant::now();
     let image = desktop.crop(selection.bounds)?;

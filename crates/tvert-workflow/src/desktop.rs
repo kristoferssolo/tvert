@@ -1,6 +1,6 @@
 use crate::Error;
 use std::{cmp::Ordering, num::NonZeroU32, ops::Range};
-use tvert_image::{CapturedImage, PixelSize};
+use tvert_image::{CapturedImage, Error as ImageError, PixelSize};
 use tvert_wayland::{LogicalRect, RegionBounds};
 
 /// A captured output, oriented as displayed, and its logical desktop area
@@ -11,15 +11,17 @@ pub struct Screen {
     pub image: CapturedImage,
 }
 
-/// A composed desktop image and the logical-to-pixel mapping that placed its outputs
+/// Captured outputs placed on one desktop image, whose pixels are painted on demand
 #[derive(Debug)]
 pub struct Desktop {
-    image: CapturedImage,
+    /// In painting order, so later screens cover earlier ones
+    screens: Vec<Screen>,
+    size: PixelSize,
     x: Axis,
     y: Axis,
 }
 
-/// Combines captured outputs into one image of the desktop layout.
+/// Places captured outputs on one image of the desktop layout.
 ///
 /// The densest output sets the image's pixels per logical unit, so it is
 /// copied without resampling and other outputs are scaled to match. Logical
@@ -33,7 +35,7 @@ pub struct Desktop {
 ///
 /// Returns [`Error::NoOutputs`] if `screens` is empty, [`Error::DesktopTooLarge`]
 /// if the layout cannot be mapped to image coordinates, or [`Error::Compose`]
-/// if allocating or painting the combined image fails.
+/// if the layout covers no pixels.
 pub fn compose(mut screens: Vec<Screen>) -> Result<Desktop, Error> {
     screens.sort_by(|left, right| {
         left.densities()
@@ -46,18 +48,10 @@ pub fn compose(mut screens: Vec<Screen>) -> Result<Desktop, Error> {
     let x = Axis::new(screens.iter().map(|s| horizontal(&s.area)), x_density)?;
     let y = Axis::new(screens.iter().map(|s| vertical(&s.area)), y_density)?;
     let size = PixelSize::try_from((x.canvas_len()?, y.canvas_len()?)).map_err(Error::Compose)?;
-    let mut canvas = CapturedImage::transparent(size).map_err(Error::Compose)?;
-
-    for screen in &screens {
-        let columns = x.pixels(horizontal(&screen.area))?;
-        let rows = y.pixels(vertical(&screen.area))?;
-        canvas
-            .paint(&screen.image, columns, rows)
-            .map_err(Error::Compose)?;
-    }
 
     Ok(Desktop {
-        image: canvas,
+        screens,
+        size,
         x,
         y,
     })
@@ -77,23 +71,96 @@ impl Screen {
             },
         )
     }
+
+    /// Copies a region of this output's pixels as they appear scaled to `size`
+    fn crop_scaled(
+        &self,
+        size: PixelSize,
+        x: Range<usize>,
+        y: Range<usize>,
+    ) -> Result<CapturedImage, ImageError> {
+        if self.image.size() == size {
+            return self.image.crop(x, y);
+        }
+
+        let (width, height) = size.try_into()?;
+        let mut scaled = CapturedImage::transparent(size)?;
+        scaled.paint(&self.image, 0..width, 0..height)?;
+        scaled.crop(x, y)
+    }
 }
 
 impl Desktop {
-    pub fn into_image(self) -> CapturedImage {
-        self.image
+    /// Paints the whole desktop
+    pub fn into_image(self) -> Result<CapturedImage, Error> {
+        let (width, height) = self.size.try_into().map_err(Error::Compose)?;
+        self.paint(&(0..width), &(0..height))
     }
 
+    /// Paints only the pixels covering `bounds`, skipping outputs outside it
     pub fn crop(&self, bounds: RegionBounds) -> Result<CapturedImage, Error> {
-        let size = self.image.size();
         let columns = self
             .x
-            .covering(bounds.left()..bounds.right(), size.width())?;
+            .covering(bounds.left()..bounds.right(), self.size.width())?;
         let rows = self
             .y
-            .covering(bounds.top()..bounds.bottom(), size.height())?;
-        self.image.crop(columns, rows).map_err(Error::Crop)
+            .covering(bounds.top()..bounds.bottom(), self.size.height())?;
+        if columns.is_empty() || rows.is_empty() {
+            return Err(Error::Crop(ImageError::InvalidCropBounds));
+        }
+        self.paint(&columns, &rows)
     }
+
+    fn paint(&self, columns: &Range<usize>, rows: &Range<usize>) -> Result<CapturedImage, Error> {
+        let size = pixel_size(columns, rows)?;
+        let mut canvas = CapturedImage::transparent(size).map_err(Error::Compose)?;
+
+        for screen in &self.screens {
+            let x = self.x.pixels(horizontal(&screen.area))?;
+            let y = self.y.pixels(vertical(&screen.area))?;
+            let (Some(visible_x), Some(visible_y)) = (overlap(&x, columns), overlap(&y, rows))
+            else {
+                continue;
+            };
+
+            let target_x = relative(&visible_x, columns.start)?;
+            let target_y = relative(&visible_y, rows.start)?;
+
+            // A fully visible output needs no intermediate copy
+            if visible_x == x && visible_y == y {
+                canvas
+                    .paint(&screen.image, target_x, target_y)
+                    .map_err(Error::Compose)?;
+                continue;
+            }
+
+            let source_x = relative(&visible_x, x.start)?;
+            let source_y = relative(&visible_y, y.start)?;
+            let visible = screen
+                .crop_scaled(pixel_size(&x, &y)?, source_x, source_y)
+                .map_err(Error::Compose)?;
+            canvas
+                .paint(&visible, target_x, target_y)
+                .map_err(Error::Compose)?;
+        }
+
+        Ok(canvas)
+    }
+}
+
+fn pixel_size(columns: &Range<usize>, rows: &Range<usize>) -> Result<PixelSize, Error> {
+    let len = |range: &Range<usize>| u32::try_from(range.len()).map_err(|_| Error::DesktopTooLarge);
+    PixelSize::try_from((len(columns)?, len(rows)?)).map_err(Error::Compose)
+}
+
+fn overlap(a: &Range<usize>, b: &Range<usize>) -> Option<Range<usize>> {
+    let shared = a.start.max(b.start)..a.end.min(b.end);
+    (!shared.is_empty()).then_some(shared)
+}
+
+fn relative(range: &Range<usize>, origin: usize) -> Result<Range<usize>, Error> {
+    let offset = |edge: usize| edge.checked_sub(origin).ok_or(Error::DesktopTooLarge);
+    Ok(offset(range.start)?..offset(range.end)?)
 }
 
 fn horizontal(area: &LogicalRect) -> Range<i64> {
@@ -266,7 +333,7 @@ mod tests {
             screen("below", [0, 1, 1, 2], filled(1, 2, GREEN)),
         ];
 
-        let desktop = assert_ok!(compose(screens)).into_image();
+        let desktop = assert_ok!(assert_ok!(compose(screens)).into_image());
 
         assert_eq!(desktop.size(), assert_ok!(PixelSize::try_from((3, 3))));
         assert_eq!(
@@ -286,7 +353,7 @@ mod tests {
             screen("dense", [0, 0, 2, 2], image(3, 3, &detail)),
         ];
 
-        let desktop = assert_ok!(compose(screens)).into_image();
+        let desktop = assert_ok!(assert_ok!(compose(screens)).into_image());
 
         assert_eq!(desktop.size(), assert_ok!(PixelSize::try_from((5, 5))));
         let pixels = pixels(&desktop);
@@ -314,8 +381,8 @@ mod tests {
             screen("DP-1", [0, 0, 1, 1], filled(1, 1, GREEN)),
         ];
 
-        let mirrored = assert_ok!(compose(mirrored)).into_image();
-        let identical = assert_ok!(compose(identical)).into_image();
+        let mirrored = assert_ok!(assert_ok!(compose(mirrored)).into_image());
+        let identical = assert_ok!(assert_ok!(compose(identical)).into_image());
         assert_eq!(pixels(&mirrored), [RED; 4]);
         assert_eq!(pixels(&identical), [GREEN]);
     }
@@ -366,7 +433,7 @@ mod tests {
                 screen("below", [0, 1, 1, 2], filled(1, 2, GREEN)),
             ]
         };
-        let whole = assert_ok!(compose(layout())).into_image();
+        let whole = assert_ok!(assert_ok!(compose(layout())).into_image());
         let desktop = assert_ok!(compose(layout()));
 
         let region = assert_ok!(desktop.crop(bounds([-9.5, -3.0, 4.0, 7.25])));
@@ -375,5 +442,33 @@ mod tests {
 
         let error = assert_err!(desktop.crop(bounds([1.5, 0.0, 3.0, 2.0])));
         assert!(matches!(error, Error::Crop(_)), "{error:?}");
+    }
+
+    // On the 5x5 image of scales_outputs_to_the_densest_output_without_seams,
+    // each unit square must match the same pixels of the whole desktop,
+    // whether it meets the scaled output, the dense output, or neither
+    #[test]
+    fn crops_match_the_whole_desktop() {
+        let detail = (1..=9).map(|value| [value, 0, 0, 255]).collect::<Vec<_>>();
+        let column = [RED, GREEN, BLUE];
+        let layout = || {
+            vec![
+                screen("portrait", [2, 0, 1, 3], image(1, 3, &column)),
+                screen("dense", [0, 0, 2, 2], image(3, 3, &detail)),
+            ]
+        };
+        let desktop = assert_ok!(compose(layout()));
+        let whole = assert_ok!(assert_ok!(compose(layout())).into_image());
+
+        // Pixel edges covering each logical unit at 1.5 pixels per unit
+        let units = [(0.0, 0..2), (1.0, 1..3), (2.0, 3..5)];
+        for (left, columns) in &units {
+            for (top, rows) in &units {
+                let region = assert_ok!(desktop.crop(bounds([*left, *top, left + 1.0, top + 1.0])));
+                let expected = assert_ok!(whole.crop(columns.clone(), rows.clone()));
+                assert_eq!(region.size(), expected.size());
+                assert_eq!(region.rgba(), expected.rgba(), "unit at {left}, {top}");
+            }
+        }
     }
 }

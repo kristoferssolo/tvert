@@ -11,14 +11,31 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 jobs:
+  fmt-check:
+    name: fmt-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Run fmt-check
+        run: cargo fmt --all -- --check
   check:
     name: ${{ matrix.recipe }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     strategy:
       fail-fast: false
       matrix:
-        recipe: [fmt-check, clippy, test, doc]
+        include:
+          - recipe: clippy
+          - recipe: test
+            args: --cargo-profile ci
+          - recipe: doc
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -31,10 +48,12 @@ jobs:
           install_args: --locked just cargo-nextest
       - name: Populate target directory from cache
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.recipe }}
       - name: Verify Cargo.lock is up to date
         run: cargo fetch --locked
       - name: Run just ${{ matrix.recipe }}
-        run: just ${{ matrix.recipe }}
+        run: just ${{ matrix.recipe }} ${{ matrix.args }}
   audit:
     name: Audit
     runs-on: ubuntu-latest

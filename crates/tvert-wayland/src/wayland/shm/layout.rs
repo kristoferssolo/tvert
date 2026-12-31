@@ -2,74 +2,8 @@ use crate::{
     Error,
     wayland::shm::{ShmFormat, ShmRequirements},
 };
-use std::num::NonZeroU32;
 use tvert_image::PixelSize;
 use wayland_client::{WEnum, protocol::wl_shm::Format};
-
-/// Validated row stride for a four-byte-per-pixel SHM image
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Stride(NonZeroU32);
-
-impl Stride {
-    /// Validates an advertised stride against the image width.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidShmLayout`] if the minimum row size
-    /// overflows, or the stride is too small or not four-byte aligned.
-    pub fn new(bytes: u32, width: NonZeroU32) -> Result<Self, Error> {
-        let minimum = Self::packed(width)?;
-
-        if bytes < minimum.bytes() || !bytes.is_multiple_of(4) {
-            return Err(Error::InvalidShmLayout);
-        }
-
-        let bytes = NonZeroU32::new(bytes).ok_or(Error::InvalidShmLayout)?;
-        Ok(Self(bytes))
-    }
-
-    /// Creates a tightly packed stride for the image width.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidShmLayout`] if the row size overflows.
-    pub fn packed(width: NonZeroU32) -> Result<Self, Error> {
-        let bytes = width
-            .get()
-            .checked_mul(4)
-            .and_then(NonZeroU32::new)
-            .ok_or(Error::InvalidShmLayout)?;
-        Ok(Self(bytes))
-    }
-
-    pub const fn bytes(self) -> u32 {
-        self.0.get()
-    }
-
-    /// Calculates the backing buffer length in bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidShmLayout`] if the length exceeds
-    /// the positive `i32` range required by `wl_shm_pool`.
-    fn buffer_len(self, height: NonZeroU32) -> Result<i32, Error> {
-        self.bytes()
-            .checked_mul(height.get())
-            .and_then(|bytes| i32::try_from(bytes).ok())
-            .ok_or(Error::InvalidShmLayout)
-    }
-
-    /// Calculates a row's byte offset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidShmLayout`] if the offset overflows.
-    pub fn row_offset(self, row: u32) -> Result<u64, Error> {
-        u64::from(self.bytes())
-            .checked_mul(u64::from(row))
-            .ok_or(Error::InvalidShmLayout)
-    }
-}
 
 /// Validated layout for a supported four-byte-per-pixel SHM image.
 ///
@@ -79,46 +13,38 @@ impl Stride {
 pub struct ShmLayout {
     format: ShmFormat,
     size: PixelSize,
-    stride: Stride,
+    stride: u32,
     pool_size: i32,
-    file_len: u64,
-    row_bytes: usize,
-    rgba_len: usize,
 }
 
 impl ShmLayout {
-    /// Validates raw SHM requirements and calculates storage sizes.
+    /// Validates raw SHM requirements.
     ///
     /// # Errors
     ///
     /// Returns [`Error::UnsupportedShmFormat`] for unsupported formats.
     ///
     /// Returns [`Error::InvalidShmLayout`] for zero dimensions, invalid
-    /// stride, arithmetic overflow, or sizes that cannot be represented
-    /// by Wayland or this process.
+    /// stride, arithmetic overflow, or sizes that Wayland cannot represent.
     pub fn new(format: WEnum<Format>, width: u32, height: u32, stride: u32) -> Result<Self, Error> {
         let format = ShmFormat::try_from(format)?;
-
         let size = PixelSize::try_from((width, height)).map_err(|_| Error::InvalidShmLayout)?;
-        let stride = Stride::new(stride, size.width())?;
 
-        let pool_size = stride.buffer_len(size.height())?;
-        let file_len = u64::try_from(pool_size).map_err(|_| Error::InvalidShmLayout)?;
+        let packed = width.checked_mul(4).ok_or(Error::InvalidShmLayout)?;
+        if stride < packed || !stride.is_multiple_of(4) {
+            return Err(Error::InvalidShmLayout);
+        }
 
-        let packed_stride = Stride::packed(size.width())?;
-        let row_bytes =
-            usize::try_from(packed_stride.bytes()).map_err(|_| Error::InvalidShmLayout)?;
-        let rgba_len = usize::try_from(packed_stride.buffer_len(size.height())?)
-            .map_err(|_| Error::InvalidShmLayout)?;
+        let pool_size = stride
+            .checked_mul(height)
+            .and_then(|bytes| i32::try_from(bytes).ok())
+            .ok_or(Error::InvalidShmLayout)?;
 
         Ok(Self {
             format,
             size,
             stride,
             pool_size,
-            file_len,
-            row_bytes,
-            rgba_len,
         })
     }
 
@@ -130,50 +56,13 @@ impl ShmLayout {
         self.size
     }
 
-    pub const fn width(self) -> NonZeroU32 {
-        self.size.width()
-    }
-
-    pub const fn height(self) -> NonZeroU32 {
-        self.size.height()
-    }
-
-    pub const fn stride(self) -> Stride {
+    pub const fn stride(self) -> u32 {
         self.stride
     }
 
-    /// Backing pool size in the representation required by Wayland
+    /// Backing storage size in bytes, including row padding
     pub const fn pool_size(self) -> i32 {
         self.pool_size
-    }
-
-    /// Backing file length, including row padding
-    pub const fn file_len(self) -> u64 {
-        self.file_len
-    }
-
-    /// Bytes of pixel content in one row, excluding padding
-    pub const fn row_bytes(self) -> usize {
-        self.row_bytes
-    }
-
-    /// Length of a tightly packed RGBA8 image.
-    pub const fn rgba_len(self) -> usize {
-        self.rgba_len
-    }
-
-    /// Calculates the backing-file offset of a row.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidShmLayout`] if the row is outside the image
-    /// or its offset cannot be represented.
-    pub fn row_offset(self, row: u32) -> Result<u64, Error> {
-        if row >= self.height().get() {
-            return Err(Error::InvalidShmLayout);
-        }
-
-        self.stride.row_offset(row)
     }
 }
 
@@ -193,21 +82,9 @@ impl TryFrom<ShmRequirements> for ShmLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use claims::{assert_err, assert_ok};
+    use claims::assert_err;
     use rstest::rstest;
     use std::assert_matches;
-
-    #[test]
-    fn distinguishes_backing_storage_from_packed_pixels() {
-        let layout = assert_ok!(ShmLayout::new(WEnum::Value(Format::Xrgb8888), 1, 2, 8));
-
-        assert_eq!(layout.pool_size(), 16);
-        assert_eq!(layout.file_len(), 16);
-        assert_eq!(layout.row_bytes(), 4);
-        assert_eq!(layout.rgba_len(), 8);
-        assert_eq!(assert_ok!(layout.row_offset(1)), 8);
-        assert_matches!(assert_err!(layout.row_offset(2)), Error::InvalidShmLayout);
-    }
 
     #[rstest]
     #[case(0, 1, 4)]

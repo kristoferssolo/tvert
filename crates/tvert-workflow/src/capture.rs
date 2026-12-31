@@ -7,19 +7,18 @@ use crate::{
 };
 use tracing::debug;
 use tvert_image::CapturedImage;
-use tvert_wayland::{FrozenOutput, Output, OutputId, RegionSelection, Wayland};
+use tvert_wayland::{
+    Error as WaylandError, FrozenOutput, Output, OutputId, RegionSelection, Wayland,
+};
 
 /// The compositor operations capture needs, separated for testing
 trait Backend {
     fn outputs(&self) -> impl Iterator<Item = &Output>;
-    fn capture_output(&mut self, output: OutputId) -> Result<CapturedImage, tvert_wayland::Error>;
-    fn freeze_outputs(&mut self) -> Result<Vec<FrozenOutput>, tvert_wayland::Error>;
-    fn select_screen(&mut self) -> Result<Option<CapturedImage>, tvert_wayland::Error>;
-    fn select_region(
-        &mut self,
-        output: OutputId,
-    ) -> Result<Option<CapturedImage>, tvert_wayland::Error>;
-    fn select_desktop_region(&mut self) -> Result<Option<RegionSelection>, tvert_wayland::Error>;
+    fn capture_output(&mut self, output: OutputId) -> Result<CapturedImage, WaylandError>;
+    fn freeze_outputs(&mut self) -> Result<Vec<FrozenOutput>, WaylandError>;
+    fn select_screen(&mut self) -> Result<Option<CapturedImage>, WaylandError>;
+    fn select_region(&mut self, output: OutputId) -> Result<Option<CapturedImage>, WaylandError>;
+    fn select_desktop_region(&mut self) -> Result<Option<RegionSelection>, WaylandError>;
 }
 
 impl Backend for Wayland {
@@ -27,26 +26,23 @@ impl Backend for Wayland {
         self.outputs()
     }
 
-    fn capture_output(&mut self, output: OutputId) -> Result<CapturedImage, tvert_wayland::Error> {
+    fn capture_output(&mut self, output: OutputId) -> Result<CapturedImage, WaylandError> {
         self.capture_output(output)
     }
 
-    fn freeze_outputs(&mut self) -> Result<Vec<FrozenOutput>, tvert_wayland::Error> {
+    fn freeze_outputs(&mut self) -> Result<Vec<FrozenOutput>, WaylandError> {
         self.freeze_outputs()
     }
 
-    fn select_screen(&mut self) -> Result<Option<CapturedImage>, tvert_wayland::Error> {
+    fn select_screen(&mut self) -> Result<Option<CapturedImage>, WaylandError> {
         self.select_screen()
     }
 
-    fn select_region(
-        &mut self,
-        output: OutputId,
-    ) -> Result<Option<CapturedImage>, tvert_wayland::Error> {
+    fn select_region(&mut self, output: OutputId) -> Result<Option<CapturedImage>, WaylandError> {
         self.select_region(output)
     }
 
-    fn select_desktop_region(&mut self) -> Result<Option<RegionSelection>, tvert_wayland::Error> {
+    fn select_desktop_region(&mut self) -> Result<Option<RegionSelection>, WaylandError> {
         self.select_desktop_region()
     }
 }
@@ -171,25 +167,11 @@ mod tests {
     impl Fake {
         /// Two 4x4 outputs side by side at one pixel per logical unit
         fn new(selection: Option<CapturedImage>) -> Self {
-            let four = assert_some!(NonZeroU32::new(4));
-            let output = |id, name: &str, x| Output {
-                id: OutputId(id),
-                name: name.to_owned(),
-                size: PhysicalSize {
-                    width: 4,
-                    height: 4,
-                },
-                scale: 1,
-                logical: Some(LogicalRect {
-                    x,
-                    y: 0,
-                    width: four,
-                    height: four,
-                }),
-            };
-
             Self {
-                outputs: vec![output(1, "DP-1", 0), output(2, "HDMI-A-1", 4)],
+                outputs: vec![
+                    output(1, "DP-1", [0, 0, 4, 4], (4, 4)),
+                    output(2, "HDMI-A-1", [4, 0, 4, 4], (4, 4)),
+                ],
                 selection,
                 region: None,
                 failure: None,
@@ -208,10 +190,10 @@ mod tests {
             fake
         }
 
-        fn fail(&self) -> Result<(), tvert_wayland::Error> {
+        fn fail(&self) -> Result<(), WaylandError> {
             match self.failure {
-                Some(Failure::Capture) => Err(tvert_wayland::Error::ScreencopyFailed),
-                Some(Failure::Disconnect) => Err(tvert_wayland::Error::OutputsChanged),
+                Some(Failure::Capture) => Err(WaylandError::ScreencopyFailed),
+                Some(Failure::Disconnect) => Err(WaylandError::OutputsChanged),
                 _ => Ok(()),
             }
         }
@@ -222,16 +204,13 @@ mod tests {
             self.outputs.iter()
         }
 
-        fn capture_output(
-            &mut self,
-            output: OutputId,
-        ) -> Result<CapturedImage, tvert_wayland::Error> {
+        fn capture_output(&mut self, output: OutputId) -> Result<CapturedImage, WaylandError> {
             self.calls.push(Call::Screen(output));
 
             Ok(image(4, 4))
         }
 
-        fn freeze_outputs(&mut self) -> Result<Vec<FrozenOutput>, tvert_wayland::Error> {
+        fn freeze_outputs(&mut self) -> Result<Vec<FrozenOutput>, WaylandError> {
             self.calls.push(Call::Freeze);
             self.fail()?;
             Ok(self
@@ -246,7 +225,7 @@ mod tests {
                 .collect())
         }
 
-        fn select_screen(&mut self) -> Result<Option<CapturedImage>, tvert_wayland::Error> {
+        fn select_screen(&mut self) -> Result<Option<CapturedImage>, WaylandError> {
             self.calls.push(Call::ScreenPicker);
             Ok(self.selection.take())
         }
@@ -254,18 +233,16 @@ mod tests {
         fn select_region(
             &mut self,
             output: OutputId,
-        ) -> Result<Option<CapturedImage>, tvert_wayland::Error> {
+        ) -> Result<Option<CapturedImage>, WaylandError> {
             self.calls.push(Call::Region(output));
             Ok(self.selection.take())
         }
 
-        fn select_desktop_region(
-            &mut self,
-        ) -> Result<Option<RegionSelection>, tvert_wayland::Error> {
+        fn select_desktop_region(&mut self) -> Result<Option<RegionSelection>, WaylandError> {
             self.calls.push(Call::DesktopRegion);
             self.fail()?;
             if let Some(output) = self.outputs.iter().find(|output| output.logical.is_none()) {
-                return Err(tvert_wayland::Error::UnknownPlacement {
+                return Err(WaylandError::UnknownPlacement {
                     name: output.name.clone(),
                 });
             }
@@ -282,20 +259,14 @@ mod tests {
         assert_ok!(CapturedImage::new(size, vec![0; len]))
     }
 
-    fn frozen(
-        name: &str,
-        [x, y, width, height]: [i32; 4],
-        image: CapturedImage,
-        orientation: ImageTransform,
-    ) -> FrozenOutput {
+    fn output(id: u32, name: &str, [x, y, width, height]: [i32; 4], size: (u32, u32)) -> Output {
         let len = |value| assert_some!(u32::try_from(value).ok().and_then(NonZeroU32::new));
-        let (buffer_width, buffer_height) = image.size().into();
-        let output = Output {
-            id: OutputId(0),
+        Output {
+            id: OutputId(id),
             name: name.to_owned(),
             size: PhysicalSize {
-                width: buffer_width,
-                height: buffer_height,
+                width: size.0,
+                height: size.1,
             },
             scale: 1,
             logical: Some(LogicalRect {
@@ -304,12 +275,6 @@ mod tests {
                 width: len(width),
                 height: len(height),
             }),
-        };
-
-        FrozenOutput {
-            output,
-            image,
-            orientation,
         }
     }
 
@@ -347,10 +312,7 @@ mod tests {
         let error = assert_err!(capture_from(&mut backend, &target));
 
         let expected = match failure {
-            Failure::Capture => matches!(
-                error,
-                Error::Capture(tvert_wayland::Error::ScreencopyFailed)
-            ),
+            Failure::Capture => matches!(error, Error::Capture(WaylandError::ScreencopyFailed)),
             Failure::Disconnect => matches!(error, Error::OutputsChanged),
             Failure::Unplaced => {
                 matches!(&error, Error::UnknownPlacement { name } if name == "HDMI-A-1")
@@ -423,18 +385,16 @@ mod tests {
             assert_ok!(CapturedImage::new(size, pixels.concat()))
         };
         let outputs = vec![
-            frozen(
-                "DP-1",
-                [-2, 0, 2, 1],
-                rgba(1, 2, &[B, A]),
-                ImageTransform::Rotate270,
-            ),
-            frozen(
-                "HDMI-A-1",
-                [1, 1, 1, 1],
-                rgba(1, 1, &[C]),
-                ImageTransform::Normal,
-            ),
+            FrozenOutput {
+                output: output(1, "DP-1", [-2, 0, 2, 1], (1, 2)),
+                image: rgba(1, 2, &[B, A]),
+                orientation: ImageTransform::Rotate270,
+            },
+            FrozenOutput {
+                output: output(2, "HDMI-A-1", [1, 1, 1, 1], (1, 1)),
+                image: rgba(1, 1, &[C]),
+                orientation: ImageTransform::Normal,
+            },
         ];
         let mut backend = Fake::new(None);
         backend.region = Some(RegionSelection {

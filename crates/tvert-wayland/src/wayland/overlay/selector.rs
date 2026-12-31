@@ -83,7 +83,7 @@ impl Wayland {
 
         // Capture every output before any selector surfacce is mapped
         for screen in &screens {
-            self.prepare_selection_overlay(screen.frozen.output.id)?;
+            self.prepare_overlay(screen.frozen.output.id)?;
         }
         Ok(screens)
     }
@@ -101,13 +101,13 @@ impl Wayland {
                 let Some(overlay) = self.state.overlays.get(&screen.frozen.output.id) else {
                     return Ok(None);
                 };
-                if matches!(
-                    overlay.status,
-                    OverlayStatus::Closed | OverlayStatus::Cancelled
-                ) {
-                    return Ok(None);
+                match overlay.status {
+                    OverlayStatus::Closed | OverlayStatus::Cancelled => return Ok(None),
+                    OverlayStatus::UnsupportedSize { width, height } => {
+                        return Err(Error::UnsupportedOverlaySize { width, height });
+                    }
+                    OverlayStatus::Waiting | OverlayStatus::Configured(_) => {}
                 }
-                overlay.status.size()?;
             }
 
             if let Some(gesture) = self.state.selection.take_complete() {
@@ -208,17 +208,14 @@ fn require_placements(outputs: &[FrozenOutput]) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::overlay::{DesktopPosition, SuggestedSurfaceSize, SurfacePosition};
+    use crate::wayland::overlay::{DesktopPosition, SurfacePosition};
     use crate::{Output, PhysicalSize};
     use claims::{assert_err, assert_none, assert_ok, assert_some};
     use tvert_image::{CapturedImage, ImageTransform, PixelSize};
 
     #[test]
     fn monitor_feedback_follows_hover_and_region_feedback_follows_drag() {
-        let size = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 4,
-            height: 2,
-        }));
+        let size = assert_ok!(SurfaceSize::try_from((4, 2)));
         let area = size.at_origin();
         let desktop = |x, y| {
             assert_some!(DesktopPosition::from_surface(
@@ -250,10 +247,7 @@ mod tests {
 
     #[test]
     fn all_output_regions_require_every_placement() {
-        let size = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 4,
-            height: 2,
-        }));
+        let size = assert_ok!(SurfaceSize::try_from((4, 2)));
         let mut outputs = [1, 2]
             .into_iter()
             .map(|id| FrozenOutput {

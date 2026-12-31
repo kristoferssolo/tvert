@@ -1,10 +1,7 @@
 use crate::{
-    Error, LogicalRect, OutputId,
+    LogicalRect, OutputId,
     state::State,
-    wayland::{
-        overlay::{SuggestedSurfaceSize, size::SurfaceSize},
-        shm::ShmBuffer,
-    },
+    wayland::{overlay::size::SurfaceSize, shm::ShmBuffer},
 };
 use wayland_client::protocol::{wl_callback::WlCallback, wl_surface::WlSurface};
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
@@ -14,22 +11,9 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrL
 pub enum OverlayStatus {
     Waiting,
     Configured(SurfaceSize),
-    UnsupportedSize(SuggestedSurfaceSize),
+    UnsupportedSize { width: u32, height: u32 },
     Cancelled,
     Closed,
-}
-
-impl OverlayStatus {
-    pub(super) const fn size(self) -> Result<Option<SurfaceSize>, Error> {
-        match self {
-            Self::Configured(size) => Ok(Some(size)),
-            Self::UnsupportedSize(size) => Err(Error::UnsupportedOverlaySize {
-                width: size.width,
-                height: size.height,
-            }),
-            Self::Waiting | Self::Cancelled | Self::Closed => Ok(None),
-        }
-    }
 }
 
 /// Owns the overlay's protocol objects and retained display buffer

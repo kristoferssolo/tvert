@@ -33,10 +33,7 @@ pub fn selection(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::{
-        output::buffer_to_surface,
-        overlay::{SuggestedSurfaceSize, SurfacePosition},
-    };
+    use crate::wayland::{output::buffer_to_surface, overlay::SurfacePosition};
     use claims::{assert_ok, assert_some};
     use rstest::rstest;
     use std::num::NonZeroU32;
@@ -76,10 +73,7 @@ mod tests {
             .flat_map(|value| [value, 20, 30, value])
             .collect::<Vec<_>>();
         let image = assert_ok!(CapturedImage::new(pixels(4, 3), original.clone()));
-        let surface = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width,
-            height,
-        }));
+        let surface = assert_ok!(SurfaceSize::try_from((width, height)));
         let rectangle = assert_some!(SurfaceRect::from_position(
             assert_some!(SurfacePosition::new(0.0, 0.0)),
             assert_some!(SurfacePosition::new(4.0, 2.0)),

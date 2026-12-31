@@ -148,7 +148,7 @@ impl Outline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::overlay::{SuggestedSurfaceSize, SurfacePosition};
+    use crate::wayland::overlay::SurfacePosition;
     use claims::{assert_ok, assert_some};
     use std::{iter::repeat_n, num::NonZeroU32};
 
@@ -160,10 +160,7 @@ mod tests {
     }
 
     fn surface(width: u32, height: u32) -> SurfaceSize {
-        assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width,
-            height
-        }))
+        assert_ok!(SurfaceSize::try_from((width, height)))
     }
 
     fn rectangle(start: (f64, f64), end: (f64, f64), size: SurfaceSize) -> SurfaceRect {

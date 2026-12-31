@@ -109,7 +109,7 @@ impl SelectionState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::overlay::{SuggestedSurfaceSize, SurfacePosition};
+    use crate::wayland::overlay::SurfacePosition;
     use claims::{assert_none, assert_ok, assert_some, assert_some_eq};
     use std::num::NonZeroU32;
 
@@ -117,10 +117,7 @@ mod tests {
     const RIGHT: OutputId = OutputId(2);
 
     fn size() -> SurfaceSize {
-        assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 100,
-            height: 80,
-        }))
+        assert_ok!(SurfaceSize::try_from((100, 80)))
     }
 
     fn area(x: i32, y: i32) -> LogicalRect {

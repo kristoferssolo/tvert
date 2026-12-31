@@ -102,20 +102,14 @@ fn ceiling_edge(edge: f64, limit: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::{
-        output::buffer_to_surface,
-        overlay::{SuggestedSurfaceSize, SurfacePosition},
-    };
+    use crate::wayland::{output::buffer_to_surface, overlay::SurfacePosition};
     use claims::{assert_ok, assert_some};
     use rstest::rstest;
     use std::num::NonZeroU32;
     use wayland_client::protocol::wl_output::Transform;
 
     fn bounds(start: (f64, f64), end: (f64, f64), transform: Transform) -> PixelRect {
-        let surface = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 80,
-            height: 40,
-        }));
+        let surface = assert_ok!(SurfaceSize::try_from((80, 40)));
         let pixels = PixelSize::new(
             assert_some!(NonZeroU32::new(160)),
             assert_some!(NonZeroU32::new(80)),

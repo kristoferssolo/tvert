@@ -69,15 +69,11 @@ impl SurfaceRect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::overlay::SuggestedSurfaceSize;
     use claims::{assert_none, assert_ok, assert_some};
     use rstest::rstest;
 
     fn rectangle(start: (f64, f64), end: (f64, f64)) -> Option<SurfaceRect> {
-        let bounds = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 100,
-            height: 80
-        }));
+        let bounds = assert_ok!(SurfaceSize::try_from((100, 80)));
 
         let start = assert_some!(SurfacePosition::new(start.0, start.1));
         let end = assert_some!(SurfacePosition::new(end.0, end.1));

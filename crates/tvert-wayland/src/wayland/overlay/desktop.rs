@@ -57,16 +57,12 @@ impl DesktopPosition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::overlay::SuggestedSurfaceSize;
     use claims::{assert_none, assert_ok, assert_some, assert_some_eq};
     use rstest::rstest;
     use std::num::NonZeroU32;
 
     fn placement(surface: (u32, u32), output: (i32, i32, u32, u32)) -> (SurfaceSize, LogicalRect) {
-        let surface = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: surface.0,
-            height: surface.1
-        }));
+        let surface = assert_ok!(SurfaceSize::try_from(surface));
         let output = LogicalRect {
             x: output.0,
             y: output.1,

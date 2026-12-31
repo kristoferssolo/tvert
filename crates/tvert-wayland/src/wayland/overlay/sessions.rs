@@ -4,7 +4,7 @@ use crate::{
     Error, OutputId, RegionSelection, Wayland,
     wayland::{
         overlay::{
-            SuggestedSurfaceSize, SurfaceRect,
+            SurfaceRect,
             complted::Selected,
             render,
             selector::SelectionTarget,
@@ -30,8 +30,8 @@ impl Wayland {
     /// Creates an overlay and waits for its initial configuration.
     ///
     /// Retains the surface without attaching a buffer or requesting keyboard focus. Replaces any
-    /// overlay already retained for the same output. Returns the raw suggested
-    /// dimensions, including zero dimensions the client would need to choose.
+    /// overlay already retained for the same output. Returns the configured
+    /// dimensions.
     ///
     /// # Errors
     ///
@@ -40,7 +40,7 @@ impl Wayland {
     /// - [`Error::UnknownOutput`] if the output is no longer tracked.
     /// - [`Error::OverlayClosed`] if the compositor closes the overlay.
     /// - [`Error::Dispatch`] if communicating with the compositor fails.
-    pub fn prepare_overlay(&mut self, output_id: OutputId) -> Result<SuggestedSurfaceSize, Error> {
+    pub fn prepare_overlay(&mut self, output_id: OutputId) -> Result<SurfaceSize, Error> {
         let Some(compositor) = self.state.compositor.as_ref() else {
             return Err(Error::MissingGlobal {
                 interface: WlCompositor::interface().name,
@@ -106,16 +106,11 @@ impl Wayland {
                 OverlayStatus::Waiting => {
                     self.event_queue.blocking_dispatch(&mut self.state)?;
                 }
-                OverlayStatus::Configured(configure) => {
-                    return Ok(configure.into());
-                }
-                OverlayStatus::UnsupportedSize(size) => {
+                OverlayStatus::Configured(size) => return Ok(size),
+                OverlayStatus::UnsupportedSize { width, height } => {
                     drop(self.state.overlays.remove(&output_id));
 
-                    return Err(Error::UnsupportedOverlaySize {
-                        width: size.width,
-                        height: size.height,
-                    });
+                    return Err(Error::UnsupportedOverlaySize { width, height });
                 }
                 OverlayStatus::Closed | OverlayStatus::Cancelled => {
                     drop(self.state.overlays.remove(&output_id));
@@ -184,20 +179,6 @@ impl Wayland {
         Ok(self
             .select(SelectionTarget::DesktopRegion)?
             .and_then(Selected::into_desktop_region))
-    }
-
-    pub(super) fn prepare_selection_overlay(
-        &mut self,
-        output_id: OutputId,
-    ) -> Result<SurfaceSize, Error> {
-        self.prepare_overlay(output_id)?;
-        self.state
-            .overlays
-            .get(&output_id)
-            .ok_or(Error::OverlayClosed)?
-            .status
-            .size()?
-            .ok_or(Error::OverlayClosed)
     }
 
     fn select(&mut self, target: SelectionTarget) -> Result<Option<Selected>, Error> {

@@ -50,18 +50,13 @@ mod tests {
     use super::*;
     use crate::{
         Output, OutputId, PhysicalSize,
-        wayland::overlay::{
-            DesktopPosition, SelectionState, SuggestedSurfaceSize, SurfacePosition,
-        },
+        wayland::overlay::{DesktopPosition, SelectionState, SurfacePosition},
     };
     use claims::{assert_none, assert_ok, assert_some};
     use tvert_image::{ImageTransform, PixelSize};
 
     fn selected(start: (f64, f64), end: (f64, f64)) -> Selected {
-        let size = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 4,
-            height: 2,
-        }));
+        let size = assert_ok!(SurfaceSize::try_from((4, 2)));
         let output = |id, x| Output {
             id: OutputId(id),
             name: format!("DP-{id}"),

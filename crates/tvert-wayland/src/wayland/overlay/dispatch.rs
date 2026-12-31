@@ -1,6 +1,6 @@
 use crate::{
     state::State,
-    wayland::overlay::{SuggestedSurfaceSize, size::SurfaceSize, state::OverlayStatus},
+    wayland::overlay::{size::SurfaceSize, state::OverlayStatus},
 };
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
@@ -40,10 +40,8 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
             } => {
                 layer_surface.ack_configure(serial);
 
-                let suggested = SuggestedSurfaceSize { width, height };
-
-                let Ok(size) = SurfaceSize::try_from(suggested) else {
-                    overlay.status = OverlayStatus::UnsupportedSize(suggested);
+                let Ok(size) = SurfaceSize::try_from((width, height)) else {
+                    overlay.status = OverlayStatus::UnsupportedSize { width, height };
                     return;
                 };
 

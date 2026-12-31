@@ -101,15 +101,18 @@ impl Editor {
                     });
                 }
             }
-            Message::SelectTool(tool) => self.select_tool(tool),
-            Message::SelectionMode => self.enter_selection_mode(),
+            Message::SelectTool(tool) => {
+                self.tool = tool;
+                self.enter_mode(Mode::Draw);
+            }
+            Message::SelectionMode => self.enter_mode(Mode::Select(None)),
             Message::SelectEdit(index) => self.select_edit(index),
             Message::DeleteSelected => {
                 if let Mode::Select(Some(index)) = self.mode {
                     self.update_document(|document| document.record(Change::Remove(index)));
                 }
             }
-            Message::CropMode => self.enter_crop_mode(),
+            Message::CropMode => self.enter_mode(Mode::Crop(None)),
             Message::Crop(crop) => {
                 if let Mode::Crop(proposed) = &mut self.mode {
                     *proposed = Some(crop);
@@ -122,8 +125,8 @@ impl Editor {
             Message::Navigate(navigation) => self.navigation = navigation,
             Message::SelectStrokeColor(color) => self.select_stroke_color(color),
             Message::Size(message) => self.update_size(message),
-            Message::ToggleColorPalette => self.toggle_color_palette(),
-            Message::CloseColorPalette => self.close_color_palette(),
+            Message::ToggleColorPalette => self.show_color_palette(!self.color_palette_open),
+            Message::CloseColorPalette => self.show_color_palette(false),
             Message::SelectStrokeSelection(selection) => self.select_stroke_selection(selection),
             Message::EditColorHex(value) => self.edit_color_hex(value),
             Message::Undo => {
@@ -165,7 +168,7 @@ impl Editor {
     /// Discards unapplied size text and closes the color palette.
     fn dismiss_controls(&mut self) {
         self.size_input = None;
-        self.close_color_palette();
+        self.show_color_palette(false);
     }
 
     /// Runs a document operation, shows its result, and returns whether it applied.

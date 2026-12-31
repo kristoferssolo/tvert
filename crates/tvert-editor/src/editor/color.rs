@@ -26,13 +26,9 @@ impl Editor {
         self.color_hex = value;
     }
 
-    pub(super) fn toggle_color_palette(&mut self) {
-        self.color_palette_open = !self.color_palette_open;
-        self.color_hex = format_hex(self.stroke_selection.into());
-    }
-
-    pub(super) fn close_color_palette(&mut self) {
-        self.color_palette_open = false;
+    /// Opens or closes the palette, discarding unapplied hex text
+    pub(super) fn show_color_palette(&mut self, open: bool) {
+        self.color_palette_open = open;
         self.color_hex = format_hex(self.stroke_selection.into());
     }
 }

@@ -9,6 +9,7 @@ use crate::{
     render::{handle_from_image, render_edits},
 };
 use iced::widget::image::Handle;
+use std::mem;
 
 /// Retained edits, the export crop, their undo history, and their
 /// full-resolution rendering from an untouched source.
@@ -104,17 +105,11 @@ impl Document {
 
     /// A failed redo keeps its entry for another attempt.
     pub(super) fn redo(&mut self) -> Result<(), ApplyError> {
-        let change = self.redo.pop().ok_or(ApplyError::Rejected)?;
-        match self.try_apply(change) {
-            Ok(inverse) => {
-                self.undo.push(inverse);
-                Ok(())
-            }
-            Err((change, error)) => {
-                self.redo.push(change);
-                Err(error)
-            }
-        }
+        // Redoing is undoing with the history stacks exchanged
+        mem::swap(&mut self.undo, &mut self.redo);
+        let result = self.undo();
+        mem::swap(&mut self.undo, &mut self.redo);
+        result
     }
 
     /// Restores cancelled geometry without rollback or a history entry.

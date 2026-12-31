@@ -30,20 +30,17 @@ impl Editor {
 
     /// Restores the moved edit to where the gesture began without history
     pub(super) fn cancel_move(&mut self) {
-        let Some(Movement {
-            index,
-            original,
-            offset,
-        }) = self.movement.take()
-        else {
-            return;
-        };
-        if offset == Vector::ZERO {
-            return;
+        if let Some(moved) = self.movement.take()
+            && moved.offset != Vector::ZERO
+        {
+            self.error = self
+                .document
+                .restore_edit(moved.index, moved.original)
+                .err();
+            self.cache.clear();
         }
-        self.error = self.document.restore_edit(index, original).err();
-        self.cache.clear();
     }
+
     /// Previews the selected edit at `requested` from its starting position.
     ///
     /// Keeps the last rendered position if the preview cannot render.
@@ -79,19 +76,12 @@ impl Editor {
     }
 
     fn finish_move(&mut self) {
-        let Some(Movement {
-            index,
-            original,
-            offset,
-        }) = self.movement.take()
-        else {
-            return;
-        };
-        if offset == Vector::ZERO {
-            return;
+        if let Some(moved) = self.movement.take()
+            && moved.offset != Vector::ZERO
+        {
+            self.document
+                .record_applied(Change::Replace(moved.index, moved.original));
         }
-        self.document
-            .record_applied(Change::Replace(index, original));
     }
 }
 

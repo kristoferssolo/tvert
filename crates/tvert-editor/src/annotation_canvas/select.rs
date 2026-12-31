@@ -72,21 +72,18 @@ impl AnnotationCanvas<'_> {
         point: Point,
     ) -> Action<Message> {
         // Edits outside the crop are hidden, so they cannot be picked
-        let index = if viewport.visible().contains(point) {
-            edit::topmost_hit(self.edits, viewport, point)
-        } else {
-            None
-        };
-        *state = index
-            .and_then(|_| viewport.clamped_image_position(point))
-            .map(|grab| {
-                Gesture::Move(MoveGesture {
-                    press: point,
-                    grab,
-                    offset: None,
-                    pending: None,
-                })
-            });
+        let (grab, index) = viewport
+            .image_position(point)
+            .zip(edit::topmost_hit(self.edits, viewport, point))
+            .unzip();
+        *state = grab.map(|grab| {
+            Gesture::Move(MoveGesture {
+                press: point,
+                grab,
+                offset: None,
+                pending: None,
+            })
+        });
         Action::publish(Message::SelectEdit(index)).and_capture()
     }
 

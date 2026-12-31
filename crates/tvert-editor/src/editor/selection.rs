@@ -6,24 +6,13 @@ use crate::{
     viewport::Navigation,
 };
 use iced::Rectangle;
+use std::mem::discriminant;
 
 impl Editor {
-    pub(super) fn select_tool(&mut self, tool: Tool) {
-        self.tool = tool;
-        self.set_mode(Mode::Draw);
-        self.dismiss_controls();
-    }
-
-    pub(super) fn enter_selection_mode(&mut self) {
-        if !matches!(self.mode, Mode::Select(_)) {
-            self.set_mode(Mode::Select(None));
-        }
-        self.dismiss_controls();
-    }
-
-    pub(super) fn enter_crop_mode(&mut self) {
-        if !matches!(self.mode, Mode::Crop(_)) {
-            self.set_mode(Mode::Crop(None));
+    /// Switches to `mode`, keeping a selection or proposal if already in it
+    pub(super) fn enter_mode(&mut self, mode: Mode) {
+        if discriminant(&self.mode) != discriminant(&mode) {
+            self.set_mode(mode);
         }
         self.dismiss_controls();
     }

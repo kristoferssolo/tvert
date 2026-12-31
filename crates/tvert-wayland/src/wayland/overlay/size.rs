@@ -1,15 +1,6 @@
 use crate::{Error, LogicalRect};
 use std::{fmt::Display, num::NonZeroI32};
 
-/// Suggested dimensions in surface-local coordinates.
-///
-/// A zero dimension means the client must choose that dimension.
-#[derive(Debug, Clone, Copy)]
-pub struct SuggestedSurfaceSize {
-    pub width: u32,
-    pub height: u32,
-}
-
 /// Positive surface dimensions representable as viewport destinations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SurfaceSize {
@@ -39,29 +30,17 @@ impl SurfaceSize {
     }
 }
 
-impl From<SurfaceSize> for SuggestedSurfaceSize {
-    fn from(size: SurfaceSize) -> Self {
-        Self {
-            width: size.width().unsigned_abs(),
-            height: size.height().unsigned_abs(),
-        }
-    }
-}
-
-impl TryFrom<SuggestedSurfaceSize> for SurfaceSize {
+impl TryFrom<(u32, u32)> for SurfaceSize {
     type Error = Error;
 
-    fn try_from(size: SuggestedSurfaceSize) -> Result<Self, Self::Error> {
-        let unsupported = || Error::UnsupportedOverlaySize {
-            width: size.width,
-            height: size.height,
-        };
+    fn try_from((width, height): (u32, u32)) -> Result<Self, Self::Error> {
+        let unsupported = || Error::UnsupportedOverlaySize { width, height };
 
-        let width = i32::try_from(size.width)
+        let width = i32::try_from(width)
             .ok()
             .and_then(NonZeroI32::new)
             .ok_or_else(unsupported)?;
-        let height = i32::try_from(size.height)
+        let height = i32::try_from(height)
             .ok()
             .and_then(NonZeroI32::new)
             .ok_or_else(unsupported)?;
@@ -70,7 +49,7 @@ impl TryFrom<SuggestedSurfaceSize> for SurfaceSize {
     }
 }
 
-impl Display for SuggestedSurfaceSize {
+impl Display for SurfaceSize {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}x{}", self.width, self.height)
     }
@@ -85,10 +64,7 @@ mod tests {
 
     #[test]
     fn accepts_the_maximum_viewport_dimensions() {
-        let size = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 2_147_483_647,
-            height: 2_147_483_647,
-        }));
+        let size = assert_ok!(SurfaceSize::try_from((2_147_483_647, 2_147_483_647)));
         assert_eq!(size.width(), i32::MAX);
         assert_eq!(size.height(), i32::MAX);
     }
@@ -100,10 +76,7 @@ mod tests {
     #[case(1, 2_147_483_648)]
     fn rejects_unresolved_or_unpresentable_dimensions(#[case] width: u32, #[case] height: u32) {
         assert_matches!(
-            assert_err!(SurfaceSize::try_from(SuggestedSurfaceSize {
-                width,
-                height
-            })),
+            assert_err!(SurfaceSize::try_from((width, height))),
             Error::UnsupportedOverlaySize { .. }
         );
     }

@@ -49,7 +49,7 @@ fn view(selection: Selection, open: bool, hex: &str) -> Element<'static, Message
     .height(36)
     .padding(8)
     .on_press(Message::ToggleColorPalette)
-    .style(|theme, status| button_style(theme, status, false));
+    .style(button::background);
 
     DropDown::new(trigger, picker(selection, hex), open)
         .width(264)
@@ -81,11 +81,7 @@ fn presets(selected: Color) -> Element<'static, Message> {
             .padding(8)
             .on_press(Message::SelectStrokeColor(color))
             .style(move |theme, status| {
-                if color.into_rgba8() == selected.into_rgba8() {
-                    button::primary(theme, status)
-                } else {
-                    button::background(theme, status)
-                }
+                button_style(theme, status, color.into_rgba8() == selected.into_rgba8())
             })
             .into()
     }))

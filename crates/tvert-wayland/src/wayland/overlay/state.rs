@@ -1,7 +1,7 @@
 use crate::{
-    Error, LogicalRect, OutputId,
+    LogicalRect, OutputId,
     state::State,
-    wayland::overlay::{OverlayBuffer, SuggestedSurfaceSize, size::SurfaceSize},
+    wayland::{overlay::size::SurfaceSize, shm::ShmBuffer},
 };
 use wayland_client::protocol::{wl_callback::WlCallback, wl_surface::WlSurface};
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
@@ -11,22 +11,9 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrL
 pub enum OverlayStatus {
     Waiting,
     Configured(SurfaceSize),
-    UnsupportedSize(SuggestedSurfaceSize),
+    UnsupportedSize { width: u32, height: u32 },
     Cancelled,
     Closed,
-}
-
-impl OverlayStatus {
-    pub(super) const fn size(self) -> Result<Option<SurfaceSize>, Error> {
-        match self {
-            Self::Configured(size) => Ok(Some(size)),
-            Self::UnsupportedSize(size) => Err(Error::UnsupportedOverlaySize {
-                width: size.width,
-                height: size.height,
-            }),
-            Self::Waiting | Self::Cancelled | Self::Closed => Ok(None),
-        }
-    }
 }
 
 /// Owns the overlay's protocol objects and retained display buffer
@@ -36,7 +23,7 @@ pub struct OverlayState {
     pub layer_surface: ZwlrLayerSurfaceV1,
     pub viewport: WpViewport,
     pub status: OverlayStatus,
-    pub buffer: Option<OverlayBuffer>,
+    pub buffer: Option<ShmBuffer>,
     pub frame_callback: Option<WlCallback>,
 }
 
@@ -51,11 +38,9 @@ impl OverlayState {
 
     /// Cancels an interactive overlay
     pub const fn cancel(&mut self) {
-        if !self.is_interactive() {
-            return;
+        if self.is_interactive() {
+            self.status = OverlayStatus::Cancelled;
         }
-
-        self.status = OverlayStatus::Cancelled;
     }
 
     pub const fn is_interactive(&self) -> bool {

@@ -24,21 +24,7 @@ pub struct Annotation {
     pub stroke_color: Color,
 }
 
-/// The selected tool cannot create geometry from the draft's endpoints
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("annotation draft has invalid or empty geometry")]
-pub struct InvalidAnnotation;
-
 impl AnnotationDraft {
-    pub fn new(tool: Tool, size: u16, stroke_color: Color, start: Point) -> Self {
-        Self {
-            tool,
-            size,
-            stroke_color,
-            points: vec![start],
-        }
-    }
-
     /// Retains every pencil sample, or updates the endpoint of another tool
     pub fn record(&mut self, point: Point) {
         if self.points.last() == Some(&point) {
@@ -49,12 +35,6 @@ impl AnnotationDraft {
             [_, .., end] if self.tool != Tool::Pencil => *end = point,
             _ => self.points.push(point),
         }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.points
-            .first()
-            .is_none_or(|start| self.points.iter().all(|point| point == start))
     }
 }
 
@@ -71,7 +51,7 @@ impl Annotation {
     pub fn is_hit(&self, viewport: Viewport, point: Point) -> bool {
         let path = self.figure.path(viewport);
         if self.figure.filled() {
-            return hit::fill(&path, point);
+            return hit::extent(&path).is_some_and(|bounds| hit::fill(bounds, point));
         }
         hit::stroke(&path, point, self.canvas_width(viewport))
     }
@@ -96,19 +76,16 @@ impl Annotation {
     fn canvas_width(&self, viewport: Viewport) -> f32 {
         viewport.canvas_length(f32::from(self.stroke_width))
     }
-}
 
-impl TryFrom<AnnotationDraft> for Annotation {
-    type Error = InvalidAnnotation;
-
-    fn try_from(draft: AnnotationDraft) -> Result<Self, Self::Error> {
-        let figure = draft.tool.figure(draft.points).ok_or(InvalidAnnotation)?;
+    /// Builds the drawing, or `None` if its tool cannot draw between its points
+    pub fn from_draft(draft: AnnotationDraft) -> Option<Self> {
+        let figure = draft.tool.figure(draft.points)?;
         let stroke_color = match draft.tool {
             Tool::Highlighter => draft.stroke_color.scale_alpha(HIGHLIGHT_OPACITY),
             _ => draft.stroke_color,
         };
 
-        Ok(Self {
+        Some(Self {
             figure,
             stroke_width: draft.size,
             stroke_color,

@@ -7,10 +7,10 @@ description = "Image storage, validation, and PNG encoding for Tvert"
 license.workspace = true
 
 [dependencies]
+num-traits.workspace = true
 image.workspace = true
 png.workspace = true
 thiserror.workspace = true
-tracing.workspace = true
 
 [dev-dependencies]
 claims.workspace = true

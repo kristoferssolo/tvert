@@ -120,11 +120,6 @@ install:
 watch:
     bacon
 
-# Run benchmarks
-[group("development")]
-bench *ARGS:
-    cargo bench --workspace -- {{ ARGS }}
-
 # Show dependency updates without modifying Cargo.lock
 [group("dependencies")]
 outdated:

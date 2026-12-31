@@ -9,6 +9,7 @@ use crate::{
     render::{handle_from_image, render_edits},
 };
 use iced::widget::image::Handle;
+use std::mem;
 
 /// Retained edits, the export crop, their undo history, and their
 /// full-resolution rendering from an untouched source.
@@ -104,17 +105,11 @@ impl Document {
 
     /// A failed redo keeps its entry for another attempt.
     pub(super) fn redo(&mut self) -> Result<(), ApplyError> {
-        let change = self.redo.pop().ok_or(ApplyError::Rejected)?;
-        match self.try_apply(change) {
-            Ok(inverse) => {
-                self.undo.push(inverse);
-                Ok(())
-            }
-            Err((change, error)) => {
-                self.redo.push(change);
-                Err(error)
-            }
-        }
+        // Redoing is undoing with the history stacks exchanged
+        mem::swap(&mut self.undo, &mut self.redo);
+        let result = self.undo();
+        mem::swap(&mut self.undo, &mut self.redo);
+        result
     }
 
     /// Restores cancelled geometry without rollback or a history entry.
@@ -154,17 +149,12 @@ impl Document {
 mod tests {
     use super::*;
     use crate::{
-        annotation::AnnotationDraft,
-        pixel_effect::{EffectRegion, PixelEffect},
-        render::render_image,
-        tool::Tool,
-        viewport::Viewport,
+        annotation::AnnotationDraft, render::image_from_handle, tool::Tool, viewport::Viewport,
     };
     use claims::{assert_err, assert_ok, assert_some};
-    use iced::{Color, Point, Rectangle, Size, Vector};
+    use iced::{Color, Point, Rectangle, Size};
     use rstest::rstest;
-    use std::{assert_matches, cell::Cell, rc::Rc};
-    use tvert_image::CapturedImage;
+    use std::assert_matches;
 
     fn source() -> Handle {
         let pixels = (0..16)
@@ -174,7 +164,7 @@ mod tests {
     }
 
     fn effect(tool: Tool, x: f32) -> Edit {
-        assert_ok!(Edit::try_from(AnnotationDraft {
+        assert_some!(Edit::from_draft(AnnotationDraft {
             tool,
             size: 4,
             stroke_color: Color::BLACK,
@@ -183,7 +173,7 @@ mod tests {
     }
 
     fn pixels(handle: &Handle) -> Vec<u8> {
-        assert_ok!(render_image(handle, &[])).into_rgba()
+        assert_ok!(image_from_handle(handle)).into_rgba()
     }
 
     fn bounds(document: &Document) -> Vec<Rectangle> {
@@ -293,7 +283,7 @@ mod tests {
 
     #[test]
     fn deleting_rerenders_the_rest_from_the_original_in_order() {
-        let line = assert_ok!(Edit::try_from(AnnotationDraft {
+        let line = assert_some!(Edit::from_draft(AnnotationDraft {
             tool: Tool::Line,
             size: 2,
             stroke_color: Color::WHITE,
@@ -341,50 +331,16 @@ mod tests {
         assert_eq!(pixels(document.preview()), processed);
     }
 
-    // Fail after mutating the temporary render, including when a retained
-    // effect is re-rendered by deletion or cancellation.
-    #[derive(Debug)]
-    struct FallibleEffect {
-        effect: Box<dyn PixelEffect>,
-        fail: Rc<Cell<bool>>,
-    }
-
-    impl PixelEffect for FallibleEffect {
-        fn region(&self) -> &EffectRegion {
-            self.effect.region()
-        }
-
-        fn apply(&self, image: &mut CapturedImage) -> Result<(), Error> {
-            self.effect.apply(image)?;
-            if self.fail.get() {
-                return Err(tvert_image::Error::InvalidPixelationBounds.into());
-            }
-            Ok(())
-        }
-
-        fn translated(&self, offset: Vector) -> Box<dyn PixelEffect> {
-            Box::new(Self {
-                effect: self.effect.translated(offset),
-                fail: Rc::clone(&self.fail),
-            })
-        }
-    }
-
-    fn fallible_document() -> (Document, Rc<Cell<bool>>) {
-        let fail = Rc::new(Cell::new(false));
-        let Edit::PixelEffect(retained_effect) = effect(Tool::Pixelate, 4.0) else {
-            panic!("expected a pixel effect");
-        };
+    fn retained_document() -> Document {
         let mut document = Document::new(source());
         assert_ok!(document.apply(Change::Insert(0, effect(Tool::Pixelate, 0.0))));
-        assert_ok!(document.apply(Change::Insert(
-            1,
-            Edit::PixelEffect(Box::new(FallibleEffect {
-                effect: retained_effect,
-                fail: Rc::clone(&fail),
-            })),
-        )));
-        (document, fail)
+        assert_ok!(document.apply(Change::Insert(1, effect(Tool::Pixelate, 4.0))));
+        document
+    }
+
+    /// Makes every render fail until the source is restored
+    fn break_source(document: &mut Document) {
+        document.original = Handle::from_path("");
     }
 
     #[rstest]
@@ -392,49 +348,47 @@ mod tests {
     #[case::remove(Change::Remove(0))]
     #[case::replace(Change::Replace(0, effect(Tool::Blur, 2.0)))]
     fn a_failed_undo_rolls_back_and_keeps_its_entry(#[case] change: Change) {
-        let (mut document, fail) = fallible_document();
+        let mut document = retained_document();
         let retained = bounds(&document);
         let rendered = pixels(document.preview());
-        let original = pixels(&document.original);
         assert_ok!(document.record(change));
         let changed = bounds(&document);
         let preview = document.preview().id();
         let changed_pixels = pixels(document.preview());
-        fail.set(true);
+        break_source(&mut document);
 
         assert_matches!(
             assert_err!(document.undo()),
-            ApplyError::Render(Error::Image(tvert_image::Error::InvalidPixelationBounds))
+            ApplyError::Render(Error::InvalidPreview)
         );
         assert_eq!(bounds(&document), changed);
         assert_eq!(document.preview().id(), preview);
         assert_eq!(pixels(document.preview()), changed_pixels);
-        assert_eq!(pixels(&document.original), original);
 
-        fail.set(false);
+        document.original = source();
         assert_ok!(document.undo());
         assert_eq!(bounds(&document), retained);
         assert_eq!(pixels(document.preview()), rendered);
     }
 
-    #[test]
-    fn invalid_changes_are_rejected_without_rendering() {
-        let (mut document, fail) = fallible_document();
+    #[rstest]
+    #[case::insert(Change::Insert(3, effect(Tool::Blur, 2.0)))]
+    #[case::remove(Change::Remove(2))]
+    #[case::replace(Change::Replace(2, effect(Tool::Blur, 2.0)))]
+    fn invalid_changes_are_rejected_without_rendering(#[case] change: Change) {
+        let mut document = retained_document();
         let preview = document.preview().id();
         let retained = bounds(&document);
-        fail.set(true);
+        break_source(&mut document);
 
-        assert_matches!(
-            assert_err!(document.apply(Change::Remove(2))),
-            ApplyError::Rejected
-        );
+        assert_matches!(assert_err!(document.apply(change)), ApplyError::Rejected);
         assert_eq!(bounds(&document), retained);
         assert_eq!(document.preview().id(), preview);
     }
 
     #[test]
     fn cancellation_restores_geometry_even_when_rendering_fails() {
-        let (mut document, fail) = fallible_document();
+        let mut document = retained_document();
         let retained = bounds(&document);
         let rendered = pixels(document.preview());
         let moved = effect(Tool::Pixelate, 1.0);
@@ -446,17 +400,17 @@ mod tests {
         let preview = document.preview().id();
         let moved_pixels = pixels(document.preview());
         assert_ne!(moved_pixels, rendered);
-        fail.set(true);
+        break_source(&mut document);
 
         assert_matches!(
             assert_err!(document.restore_edit(index, original)),
-            Error::Image(tvert_image::Error::InvalidPixelationBounds)
+            Error::InvalidPreview
         );
         assert_eq!(bounds(&document), retained);
         assert_eq!(document.preview().id(), preview);
         assert_eq!(pixels(document.preview()), moved_pixels);
 
-        fail.set(false);
+        document.original = source();
         assert_ok!(document.apply(Change::Replace(0, effect(Tool::Pixelate, 0.0))));
         assert_eq!(pixels(document.preview()), rendered);
     }

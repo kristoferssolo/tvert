@@ -53,15 +53,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, ()> for State {
                     frame.destroy();
                 }
             }
-            Event::Failed => {
-                capture.status = ScreencopyStatus::Failed;
-
-                if let Some(frame) = capture.frame.take() {
-                    frame.destroy();
-                }
-
-                drop(capture.shm_buffer.take());
-            }
+            Event::Failed => capture.fail(),
             _ => {}
         }
     }

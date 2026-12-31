@@ -72,21 +72,18 @@ impl AnnotationCanvas<'_> {
         point: Point,
     ) -> Action<Message> {
         // Edits outside the crop are hidden, so they cannot be picked
-        let index = if viewport.visible().contains(point) {
-            edit::topmost_hit(self.edits, viewport, point)
-        } else {
-            None
-        };
-        *state = index
-            .and_then(|_| viewport.clamped_image_position(point))
-            .map(|grab| {
-                Gesture::Move(MoveGesture {
-                    press: point,
-                    grab,
-                    offset: None,
-                    pending: None,
-                })
-            });
+        let (grab, index) = viewport
+            .image_position(point)
+            .zip(edit::topmost_hit(self.edits, viewport, point))
+            .unzip();
+        *state = grab.map(|grab| {
+            Gesture::Move(MoveGesture {
+                press: point,
+                grab,
+                offset: None,
+                pending: None,
+            })
+        });
         Action::publish(Message::SelectEdit(index)).and_capture()
     }
 
@@ -109,12 +106,10 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::{
-        annotation::AnnotationDraft, edit::Edit, style::RED, tool::Tool, viewport::Navigation,
-    };
-    use claims::{assert_none, assert_ok, assert_some, assert_some_eq};
+    use crate::{annotation::AnnotationDraft, edit::Edit, style::RED, tool::Tool};
+    use claims::{assert_none, assert_some, assert_some_eq};
     use iced::{
-        Event, Padding, Rectangle, Size, event,
+        Event, Rectangle, Size, event,
         keyboard::{self, Event as KeyboardEvent, Key, Modifiers, key},
         mouse::{Button, Cursor, Event as MouseEvent},
         widget::canvas::Cache,
@@ -130,7 +125,7 @@ mod tests {
     const GRAB: Point = Point::new(220.0, 240.0);
 
     fn edit(tool: Tool, start: Point, end: Point) -> Edit {
-        assert_ok!(Edit::try_from(AnnotationDraft {
+        assert_some!(Edit::from_draft(AnnotationDraft {
             tool,
             size: 4,
             stroke_color: RED,
@@ -147,17 +142,9 @@ mod tests {
 
     fn canvas<'a>(edits: &'a [Edit], cache: &'a Cache) -> AnnotationCanvas<'a> {
         AnnotationCanvas {
-            image_size: Size::new(200.0, 100.0),
-            visible: None,
-            crop: None,
-            padding: Padding::ZERO,
-            navigation: Navigation::Fit,
-            tool: Tool::Rectangle,
             mode: Mode::Select(None),
-            size: 4,
-            stroke_color: RED,
             edits,
-            cache,
+            ..AnnotationCanvas::for_test(cache)
         }
     }
 
@@ -195,7 +182,7 @@ mod tests {
         let mut canvas = canvas(&edits, &cache);
         // Shows image (0, 0)–(40, 100) at (140, 40)–(300, 440) on screen,
         // over the full-image highlighter
-        canvas.visible = Some(Rectangle::new(Point::ORIGIN, Size::new(40.0, 100.0)));
+        canvas.view.area = Some(Rectangle::new(Point::ORIGIN, Size::new(40.0, 100.0)));
         let mut state = None;
 
         let action = assert_some!(canvas.handle_event(

@@ -28,19 +28,19 @@ pub struct ScreencopyState {
 }
 
 impl ScreencopyState {
-    /// Cancels the retained capture if it belongs to the removed output
+    /// Fails the retained capture if it belongs to the removed output
     pub fn cancel_for_output(&mut self, output_id: OutputId) {
-        if self.output_id != Some(output_id) {
-            return;
+        if self.output_id == Some(output_id) {
+            self.fail();
         }
+    }
 
-        self.output_id = None;
+    /// Marks the capture as failed and destroys its frame and buffer
+    pub fn fail(&mut self) {
         self.status = ScreencopyStatus::Failed;
-
+        self.shm_buffer = None;
         if let Some(frame) = self.frame.take() {
             frame.destroy();
         }
-
-        drop(self.shm_buffer.take());
     }
 }

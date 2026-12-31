@@ -8,19 +8,11 @@ use tvert_image::{ImageTransform, PixelSize};
 /// Nonempty pixel ranges in the captured buffer, with exclusive upper bounds
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PixelRect {
-    x: Range<usize>,
-    y: Range<usize>,
+    pub x: Range<usize>,
+    pub y: Range<usize>,
 }
 
 impl PixelRect {
-    pub const fn x(&self) -> &Range<usize> {
-        &self.x
-    }
-
-    pub const fn y(&self) -> &Range<usize> {
-        &self.y
-    }
-
     pub fn from_surface(
         rectangle: SurfaceRect,
         surface: SurfaceSize,
@@ -28,8 +20,7 @@ impl PixelRect {
         transform: ImageTransform,
     ) -> Result<Option<Self>, Error> {
         let [left, top, right, bottom] = buffer_edges(rectangle, surface, pixels, transform);
-        let x = pixel_range(left, right, pixels.width().get())?;
-        let y = pixel_range(top, bottom, pixels.height().get())?;
+        let (x, y) = pixels.covering(&(left..right), &(top..bottom))?;
 
         if x.is_empty() || y.is_empty() {
             return Ok(None);
@@ -67,59 +58,18 @@ pub fn buffer_edges(
     [left * width, top * height, right * width, bottom * height]
 }
 
-fn pixel_range(start: f64, end: f64, limit: u32) -> Result<Range<usize>, Error> {
-    let upper_start = ceiling_edge(start, limit);
-    let lower_start = if f64::from(upper_start) > start {
-        upper_start.saturating_sub(1)
-    } else {
-        upper_start
-    };
-
-    let start = usize::try_from(lower_start).map_err(|_| Error::InvalidShmLayout)?;
-    let end = usize::try_from(ceiling_edge(end, limit)).map_err(|_| Error::InvalidShmLayout)?;
-
-    Ok(start..end)
-}
-
-// Find ceil(edge), clipped to the buffer extent, without a float-to-integer cast
-fn ceiling_edge(edge: f64, limit: u32) -> u32 {
-    let mut low = 0;
-    let mut high = limit;
-
-    while low < high {
-        let middle = low.midpoint(high);
-
-        if f64::from(middle) < edge {
-            low = middle.saturating_add(1);
-        } else {
-            high = middle;
-        }
-    }
-
-    low
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::{
-        output::buffer_to_surface,
-        overlay::{SuggestedSurfaceSize, SurfacePosition},
-    };
+    use crate::wayland::{output::buffer_to_surface, overlay::SurfacePosition};
     use claims::{assert_ok, assert_some};
     use rstest::rstest;
-    use std::num::NonZeroU32;
+
     use wayland_client::protocol::wl_output::Transform;
 
     fn bounds(start: (f64, f64), end: (f64, f64), transform: Transform) -> PixelRect {
-        let surface = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 80,
-            height: 40,
-        }));
-        let pixels = PixelSize::new(
-            assert_some!(NonZeroU32::new(160)),
-            assert_some!(NonZeroU32::new(80)),
-        );
+        let surface = assert_ok!(SurfaceSize::try_from((80, 40)));
+        let pixels = assert_ok!(PixelSize::try_from((160, 80)));
         let rectangle = assert_some!(SurfaceRect::from_position(
             assert_some!(SurfacePosition::new(start.0, start.1)),
             assert_some!(SurfacePosition::new(end.0, end.1)),

@@ -1,6 +1,9 @@
-use crate::{figure::Figure, viewport::Viewport};
+use crate::{
+    figure::Figure,
+    viewport::{Viewport, translate},
+};
 use iced::{
-    Color, Font, Pixels, Point, Rectangle, Size, Vector,
+    Font, Pixels, Point, Rectangle, Size, Vector,
     advanced::{
         graphics::text::Paragraph,
         text::{self, Alignment, LineHeight, Paragraph as _, Shaping, Wrapping},
@@ -50,7 +53,7 @@ impl Figure for TextFigure {
     fn translated(&self, offset: Vector) -> Box<dyn Figure> {
         Box::new(Self {
             content: self.content.clone(),
-            position: Point::new(self.position.x + offset.x, self.position.y + offset.y),
+            position: translate(self.position, offset),
             ..*self
         })
     }
@@ -64,12 +67,17 @@ impl Figure for TextFigure {
         let Style::Solid(color) = stroke.style else {
             return;
         };
-        frame.fill_text(canvas_text(
-            self.content.clone(),
-            viewport.canvas_position(self.position),
-            viewport.canvas_length(self.size),
+        frame.fill_text(canvas::Text {
+            content: self.content.clone(),
+            position: viewport.canvas_position(self.position),
             color,
-        ));
+            size: Pixels(viewport.canvas_length(self.size)),
+            line_height: LINE_HEIGHT,
+            font: FONT,
+            align_x: Alignment::Left,
+            shaping: Shaping::Advanced,
+            ..Default::default()
+        });
     }
 }
 
@@ -87,21 +95,6 @@ pub fn measure(content: &str, size: f32) -> Size {
         wrapping: Wrapping::None,
     })
     .min_bounds()
-}
-
-const fn canvas_text(content: String, position: Point, size: f32, color: Color) -> canvas::Text {
-    canvas::Text {
-        content,
-        position,
-        max_width: f32::INFINITY,
-        color,
-        size: Pixels(size),
-        line_height: LINE_HEIGHT,
-        font: FONT,
-        align_x: Alignment::Left,
-        align_y: Vertical::Top,
-        shaping: Shaping::Advanced,
-    }
 }
 
 #[cfg(test)]
@@ -136,14 +129,17 @@ mod tests {
         let inside = Point::new(12.0, 30.0);
         let below = Point::new(12.0, 60.0);
 
-        assert!(hit::fill(&text.path(viewport(1.0)), inside));
-        assert!(!hit::fill(&text.path(viewport(1.0)), below));
+        let is_hit = |figure: &dyn Figure, scale, point| {
+            hit::fill(
+                assert_some!(hit::extent(&figure.path(viewport(scale)))),
+                point,
+            )
+        };
+        assert!(is_hit(&text, 1.0, inside));
+        assert!(!is_hit(&text, 1.0, below));
 
         let moved = text.translated(Vector::new(0.0, 30.0));
-        assert!(hit::fill(&moved.path(viewport(1.0)), below));
-        assert!(hit::fill(
-            &moved.path(viewport(2.0)),
-            Point::new(24.0, 120.0)
-        ));
+        assert!(is_hit(moved.as_ref(), 1.0, below));
+        assert!(is_hit(moved.as_ref(), 2.0, Point::new(24.0, 120.0)));
     }
 }

@@ -9,29 +9,17 @@ use iced::{
 };
 use tvert_image::{CapturedImage, Error as ImageError, PixelSize};
 
-pub fn render_image(preview: &Handle, annotations: &[Annotation]) -> Result<CapturedImage, Error> {
-    draw_annotations(image_from_handle(preview)?, annotations.iter())
-}
-
 pub fn render_edits(preview: &Handle, edits: &[Edit]) -> Result<CapturedImage, Error> {
     let mut image = image_from_handle(preview)?;
-    let mut remaining = edits;
 
-    while let Some((edit, rest)) = remaining.split_first() {
-        match edit {
-            Edit::PixelEffect(effect) => {
-                effect.apply(&mut image)?;
-                remaining = rest;
-            }
-            Edit::Annotation(_) => {
-                let count = remaining
-                    .iter()
-                    .take_while(|edit| matches!(edit, Edit::Annotation(_)))
-                    .count();
-                let (annotations, rest) = remaining.split_at(count);
-                image = draw_annotations(image, annotations.iter().filter_map(Edit::annotation))?;
-                remaining = rest;
-            }
+    // Consecutive annotations share one overlay; effects need the pixels so far
+    for run in edits
+        .chunk_by(|first, second| first.annotation().is_some() && second.annotation().is_some())
+    {
+        if let [Edit::PixelEffect(effect)] = run {
+            effect.apply(&mut image)?;
+        } else {
+            image = draw_annotations(image, run.iter().filter_map(Edit::annotation))?;
         }
     }
 
@@ -43,7 +31,7 @@ pub fn handle_from_image(image: CapturedImage) -> Handle {
     Handle::from_rgba(width, height, image.into_rgba())
 }
 
-fn image_from_handle(preview: &Handle) -> Result<CapturedImage, Error> {
+pub fn image_from_handle(preview: &Handle) -> Result<CapturedImage, Error> {
     let Handle::Rgba {
         width,
         height,
@@ -62,11 +50,6 @@ fn draw_annotations<'a>(
     image: CapturedImage,
     annotations: impl Iterator<Item = &'a Annotation>,
 ) -> Result<CapturedImage, Error> {
-    let mut annotations = annotations.peekable();
-    if annotations.peek().is_none() {
-        return Ok(image);
-    }
-
     let size = image.size();
     let (width, height) = size.into();
     let image_size = Size::from((width, height));
@@ -98,6 +81,8 @@ fn draw_annotations<'a>(
     Ok(CapturedImage::new(size, rgba)?)
 }
 
+/// Draws a premultiplied `foreground`, as iced's tiny-skia screenshot returns,
+/// over a straight `background`
 fn composite(background: &mut [u8; 4], foreground: [u8; 4]) -> Result<(), ImageError> {
     let [red, green, blue, alpha] = foreground;
 
@@ -111,45 +96,27 @@ fn composite(background: &mut [u8; 4], foreground: [u8; 4]) -> Result<(), ImageE
     }
 
     let [base_red, base_green, base_blue, base_alpha] = *background;
-    let inverse = u32::from(u8::MAX.saturating_sub(alpha));
-
-    let base_weight = u32::from(base_alpha)
-        .checked_mul(inverse)
-        .ok_or(ImageError::SizeOverflow)?;
-
+    let base_weight = u32::from(base_alpha).saturating_mul(u32::from(!alpha));
     let alpha_weight = u32::from(alpha)
-        .checked_mul(255)
-        .and_then(|value| value.checked_add(base_weight))
-        .ok_or(ImageError::SizeOverflow)?;
+        .saturating_mul(255)
+        .saturating_add(base_weight);
 
-    // Iced's tiny-skia screenshot has premultiplied channels. Convert directly
-    // to straight RGBA while combining it with the original straight pixels.
-    let channel = |foreground: u8, background: u8| -> Result<u8, ImageError> {
-        let base = u32::from(background)
-            .checked_mul(base_weight)
-            .ok_or(ImageError::SizeOverflow)?;
-
-        let value = u32::from(foreground)
-            .checked_mul(65_025)
-            .and_then(|value| value.checked_add(base))
-            .and_then(|value| value.checked_add(alpha_weight / 2))
-            .and_then(|value| value.checked_div(alpha_weight))
-            .ok_or(ImageError::SizeOverflow)?;
-
-        u8::try_from(value).map_err(|_| ImageError::SizeOverflow)
+    let channel = |foreground: u8, background: u8| {
+        u32::from(foreground)
+            .saturating_mul(65_025)
+            .saturating_add(u32::from(background).saturating_mul(base_weight))
+            .saturating_add(alpha_weight / 2)
+            .checked_div(alpha_weight)
+            .and_then(|value| u8::try_from(value).ok())
+            .ok_or(ImageError::SizeOverflow)
     };
 
     *background = [
         channel(red, base_red)?,
         channel(green, base_green)?,
         channel(blue, base_blue)?,
-        u8::try_from(
-            alpha_weight
-                .checked_add(127)
-                .ok_or(ImageError::SizeOverflow)?
-                / 255,
-        )
-        .map_err(|_| ImageError::SizeOverflow)?,
+        u8::try_from(alpha_weight.saturating_add(127) / 255)
+            .map_err(|_| ImageError::SizeOverflow)?,
     ];
 
     Ok(())
@@ -163,8 +130,8 @@ mod tests {
     use iced::Point;
     use rstest::rstest;
 
-    fn line(color: Color, width: u16, start: Point, end: Point) -> Annotation {
-        assert_ok!(Annotation::try_from(AnnotationDraft {
+    fn line(color: Color, width: u16, start: Point, end: Point) -> Edit {
+        assert_some!(Edit::from_draft(AnnotationDraft {
             tool: Tool::Line,
             size: width,
             stroke_color: color,
@@ -183,7 +150,7 @@ mod tests {
         let pixels = [23, 47, 91, 0, 11, 77, 123, 128];
         let preview = Handle::from_rgba(2, 1, pixels.to_vec());
 
-        let image = assert_ok!(render_image(&preview, &[]));
+        let image = assert_ok!(render_edits(&preview, &[]));
 
         assert_eq!(image.rgba(), pixels);
     }
@@ -206,7 +173,7 @@ mod tests {
             ),
         ];
 
-        let image = assert_ok!(render_image(&preview, &annotations));
+        let image = assert_ok!(render_edits(&preview, &annotations));
 
         assert_eq!(image.size(), assert_ok!(PixelSize::try_from((32, 32))));
         assert_eq!(pixel(&image, 0, 0), [20, 40, 60, 255]);
@@ -227,7 +194,7 @@ mod tests {
             Point::new(28.0, 16.0),
         )];
 
-        let image = assert_ok!(render_image(&preview, &annotations));
+        let image = assert_ok!(render_edits(&preview, &annotations));
 
         assert_eq!(pixel(&image, 0, 0), [0, 0, 255, 128]);
         assert_eq!(pixel(&image, 8, 16), [170, 0, 85, 192]);
@@ -236,7 +203,7 @@ mod tests {
     #[test]
     fn exports_a_pencil_loop_using_its_intermediate_points() {
         let preview = Handle::from_rgba(32, 32, [20, 40, 60, 255].repeat(1024));
-        let annotation = assert_ok!(Annotation::try_from(AnnotationDraft {
+        let annotation = assert_some!(Edit::from_draft(AnnotationDraft {
             tool: Tool::Pencil,
             size: 4,
             stroke_color: Color::from_rgb8(255, 0, 0),
@@ -248,7 +215,7 @@ mod tests {
             ],
         }));
 
-        let image = assert_ok!(render_image(&preview, &[annotation]));
+        let image = assert_ok!(render_edits(&preview, &[annotation]));
 
         assert_eq!(pixel(&image, 12, 4), [255, 0, 0, 255]);
         assert_eq!(pixel(&image, 24, 12), [255, 0, 0, 255]);
@@ -259,14 +226,14 @@ mod tests {
     #[test]
     fn fills_a_highlight_without_hiding_the_original_pixels() {
         let preview = Handle::from_rgba(32, 32, [255, 255, 255, 255].repeat(1024));
-        let highlight = assert_ok!(Annotation::try_from(AnnotationDraft {
+        let highlight = assert_some!(Edit::from_draft(AnnotationDraft {
             tool: Tool::Highlighter,
             size: 4,
             stroke_color: Color::from_rgb8(255, 255, 0),
             points: vec![Point::new(24.0, 24.0), Point::new(4.0, 4.0)],
         }));
 
-        let image = assert_ok!(render_image(&preview, &[highlight]));
+        let image = assert_ok!(render_edits(&preview, &[highlight]));
 
         assert_eq!(pixel(&image, 12, 12), [255, 255, 178, 255]);
         assert_eq!(pixel(&image, 0, 0), [255, 255, 255, 255]);
@@ -283,13 +250,13 @@ mod tests {
     ) {
         let preview = Handle::from_rgba(32, 16, [0, 0, 0, 255].repeat(512));
         let mut edits = vec![
-            Edit::Annotation(line(
+            line(
                 Color::from_rgb8(255, 0, 0),
                 4,
                 Point::new(0.0, 8.0),
                 Point::new(32.0, 8.0),
-            )),
-            assert_ok!(Edit::try_from(AnnotationDraft {
+            ),
+            assert_some!(Edit::from_draft(AnnotationDraft {
                 tool,
                 size,
                 stroke_color: Color::BLACK,
@@ -301,12 +268,12 @@ mod tests {
         assert_eq!(pixel(&image, 8, 8), [expected_red, 0, 0, 255]);
         assert_eq!(pixel(&image, 24, 8), [255, 0, 0, 255]);
 
-        edits.push(Edit::Annotation(line(
+        edits.push(line(
             Color::from_rgb8(0, 0, 255),
             2,
             Point::new(8.0, 0.0),
             Point::new(8.0, 16.0),
-        )));
+        ));
         let image = assert_ok!(render_edits(&preview, &edits));
         assert_eq!(pixel(&image, 8, 8), [0, 0, 255, 255]);
     }

@@ -73,13 +73,6 @@ pub enum Error {
         source: tvert_image::Error,
     },
 
-    #[error("failed to flush PNG destination {path:?}")]
-    FlushDestination {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
-
     #[error("failed to encode clipboard PNG")]
     EncodeClipboardPng(#[source] tvert_image::Error),
 

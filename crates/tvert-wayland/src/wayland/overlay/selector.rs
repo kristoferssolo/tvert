@@ -83,7 +83,7 @@ impl Wayland {
 
         // Capture every output before any selector surfacce is mapped
         for screen in &screens {
-            self.prepare_selection_overlay(screen.frozen.output.id)?;
+            self.prepare_overlay(screen.frozen.output.id)?;
         }
         Ok(screens)
     }
@@ -94,20 +94,20 @@ impl Wayland {
     ) -> Result<Option<Selected>, Error> {
         let mut screens = self.prepare_selection(target)?;
         loop {
-            if matches!(target, SelectionTarget::Screen) {
-                self.validate_frozen_ouputs(screens.iter().map(|screen| &screen.frozen))?;
+            if !matches!(target, SelectionTarget::Region(_)) {
+                self.validate_frozen_outputs(screens.iter().map(|screen| &screen.frozen))?;
             }
             for screen in &screens {
                 let Some(overlay) = self.state.overlays.get(&screen.frozen.output.id) else {
                     return Ok(None);
                 };
-                if matches!(
-                    overlay.status,
-                    OverlayStatus::Closed | OverlayStatus::Cancelled
-                ) {
-                    return Ok(None);
+                match overlay.status {
+                    OverlayStatus::Closed | OverlayStatus::Cancelled => return Ok(None),
+                    OverlayStatus::UnsupportedSize { width, height } => {
+                        return Err(Error::UnsupportedOverlaySize { width, height });
+                    }
+                    OverlayStatus::Waiting | OverlayStatus::Configured(_) => {}
                 }
-                overlay.status.size()?;
             }
 
             if let Some(gesture) = self.state.selection.take_complete() {
@@ -148,11 +148,7 @@ impl Wayland {
             let Some((size, area)) = self.state.overlay_area(output_id) else {
                 continue;
             };
-            let hovered = self
-                .state
-                .pointer_surface
-                .as_ref()
-                .is_some_and(|surface| overlay.is_surface(surface));
+            let hovered = self.state.focused_output() == Some(output_id);
             let rectangle = target.rectangle(self.state.selection, size, area, hovered);
             let next = (size, rectangle);
             if screen.displayed == Some(next) || overlay.frame_callback.is_some() {
@@ -208,17 +204,14 @@ fn require_placements(outputs: &[FrozenOutput]) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::overlay::{DesktopPosition, SuggestedSurfaceSize, SurfacePosition};
+    use crate::wayland::overlay::{DesktopPosition, SurfacePosition};
     use crate::{Output, PhysicalSize};
     use claims::{assert_err, assert_none, assert_ok, assert_some};
     use tvert_image::{CapturedImage, ImageTransform, PixelSize};
 
     #[test]
     fn monitor_feedback_follows_hover_and_region_feedback_follows_drag() {
-        let size = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 4,
-            height: 2,
-        }));
+        let size = assert_ok!(SurfaceSize::try_from((4, 2)));
         let area = size.at_origin();
         let desktop = |x, y| {
             assert_some!(DesktopPosition::from_surface(
@@ -250,10 +243,7 @@ mod tests {
 
     #[test]
     fn all_output_regions_require_every_placement() {
-        let size = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 4,
-            height: 2,
-        }));
+        let size = assert_ok!(SurfaceSize::try_from((4, 2)));
         let mut outputs = [1, 2]
             .into_iter()
             .map(|id| FrozenOutput {

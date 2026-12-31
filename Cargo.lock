@@ -3318,7 +3318,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml",
- "tracing",
  "tracing-subscriber",
  "tvert-editor",
  "tvert-image",
@@ -3335,7 +3334,6 @@ dependencies = [
  "iced-color-triangle",
  "iced_aw",
  "lucide-icons",
- "num-traits",
  "rstest",
  "strum",
  "thiserror 2.0.21",
@@ -3348,10 +3346,10 @@ version = "0.1.0"
 dependencies = [
  "claims",
  "image",
+ "num-traits",
  "png",
  "rstest",
  "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]

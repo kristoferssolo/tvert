@@ -1,6 +1,5 @@
 mod arrow;
 mod ellipse;
-mod highlighter;
 mod line;
 mod pencil;
 mod rectangle;
@@ -8,7 +7,6 @@ mod text;
 
 pub use arrow::ArrowFigure;
 pub use ellipse::EllipseFigure;
-pub use highlighter::HighlighterFigure;
 pub use line::LineFigure;
 pub use pencil::PencilFigure;
 pub use rectangle::RectangleFigure;
@@ -49,6 +47,6 @@ pub trait Figure: Debug {
             );
             return;
         }
-        frame.stroke(&self.path(viewport), stroke);
+        frame.stroke(&path, stroke);
     }
 }

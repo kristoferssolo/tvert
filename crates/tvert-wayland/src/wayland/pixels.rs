@@ -10,67 +10,54 @@ pub fn read_image(
     layout: &ShmLayout,
     y_inverted: bool,
 ) -> Result<CapturedImage, Error> {
+    let size = layout.size();
+    let height = size.height().get();
+    let len = size.rgba_len()?;
     let mut rgba = Vec::new();
-    rgba.try_reserve_exact(layout.rgba_len())?;
-    rgba.resize(layout.rgba_len(), 0);
+    rgba.try_reserve_exact(len)?;
+    rgba.resize(len, 0);
 
-    for (mut source_row, row) in
-        (0..layout.height().get()).zip(rgba.chunks_exact_mut(layout.row_bytes()))
-    {
+    for (mut source_row, row) in (0..height).zip(rgba.chunks_exact_mut(size.row_bytes()?)) {
         if y_inverted {
-            source_row = layout
-                .height()
-                .get()
+            source_row = height
                 .checked_sub(1)
                 .and_then(|last| last.checked_sub(source_row))
                 .ok_or(Error::InvalidShmLayout)?;
         }
 
-        file.read_exact_at(row, layout.row_offset(source_row)?)?;
+        let offset = u64::from(layout.stride())
+            .checked_mul(u64::from(source_row))
+            .ok_or(Error::InvalidShmLayout)?;
+        file.read_exact_at(row, offset)?;
 
         for pixel in row.as_chunks_mut::<4>().0 {
-            *pixel = rgba_pixel(*pixel, layout.format())?;
+            *pixel = rgba_pixel(*pixel, layout.format());
         }
     }
 
-    CapturedImage::new(layout.size(), rgba).map_err(Error::from)
+    CapturedImage::new(size, rgba).map_err(Error::from)
 }
 
-fn rgba_pixel([first, green, last, alpha]: [u8; 4], format: ShmFormat) -> Result<[u8; 4], Error> {
+fn rgba_pixel([first, green, last, alpha]: [u8; 4], format: ShmFormat) -> [u8; 4] {
     let (red, blue, alpha) = match format {
         ShmFormat::Argb8888 => (last, first, alpha),
         ShmFormat::Xrgb8888 => (last, first, 255),
         ShmFormat::Abgr8888 => (first, last, alpha),
         ShmFormat::Xbgr8888 => (first, last, 255),
     };
+    let [red, green, blue] = [red, green, blue].map(|channel| unpremultiply(channel, alpha));
 
-    if alpha == 255 {
-        return Ok([red, green, blue, alpha]);
-    }
-
-    Ok([
-        unpremultiply(red, alpha)?,
-        unpremultiply(green, alpha)?,
-        unpremultiply(blue, alpha)?,
-        alpha,
-    ])
+    [red, green, blue, alpha]
 }
 
-fn unpremultiply(channel: u8, alpha: u8) -> Result<u8, Error> {
-    if alpha == 0 {
-        return Ok(0);
-    }
+fn unpremultiply(channel: u8, alpha: u8) -> u8 {
+    let alpha = u16::from(alpha);
 
-    let alpha = u32::from(alpha);
-    let rounding = alpha.checked_div(2).ok_or(Error::InvalidShmLayout)?;
-
-    let channel = u32::from(channel)
-        .checked_mul(255)
-        .and_then(|value| value.checked_add(rounding))
-        .and_then(|value| value.checked_div(alpha))
-        .ok_or(Error::InvalidShmLayout)?;
-
-    u8::try_from(channel.min(255)).map_err(|_| Error::InvalidShmLayout)
+    u16::from(channel)
+        .saturating_mul(255)
+        .saturating_add(alpha / 2)
+        .checked_div(alpha)
+        .map_or(0, |value| u8::try_from(value).unwrap_or(u8::MAX))
 }
 
 #[cfg(test)]
@@ -102,11 +89,17 @@ mod tests {
     }
 
     #[rstest]
-    #[case(Format::Argb8888, [30, 20, 10, 255])]
-    #[case(Format::Xrgb8888, [30, 20, 10, 0])]
-    #[case(Format::Abgr8888, [10, 20, 30, 255])]
-    #[case(Format::Xbgr8888, [10, 20, 30, 0])]
-    fn converts_supported_channel_orders(#[case] format: Format, #[case] bytes: [u8; 4]) {
+    #[case(Format::Argb8888, [30, 20, 10, 255], [10, 20, 30, 255])]
+    #[case(Format::Xrgb8888, [30, 20, 10, 0], [10, 20, 30, 255])]
+    #[case(Format::Abgr8888, [10, 20, 30, 255], [10, 20, 30, 255])]
+    #[case(Format::Xbgr8888, [10, 20, 30, 0], [10, 20, 30, 255])]
+    #[case::premultiplied(Format::Argb8888, [0, 32, 64, 128], [128, 64, 0, 128])]
+    #[case::transparent(Format::Argb8888, [0; 4], [0; 4])]
+    fn converts_pixels_to_straight_rgba(
+        #[case] format: Format,
+        #[case] bytes: [u8; 4],
+        #[case] expected: [u8; 4],
+    ) {
         let image = assert_ok!(read_fixture(
             &bytes,
             ShmRequirements {
@@ -117,37 +110,7 @@ mod tests {
             },
             false
         ));
-        assert_eq!(image.rgba(), [10, 20, 30, 255], "{format:?}");
-    }
-
-    #[test]
-    fn converts_premultiplied_alpha() {
-        let image = assert_ok!(read_fixture(
-            &[0, 32, 64, 128],
-            ShmRequirements {
-                format: WEnum::Value(Format::Argb8888),
-                width: 1,
-                height: 1,
-                stride: 4,
-            },
-            false,
-        ));
-        assert_eq!(image.rgba(), [128, 64, 0, 128]);
-    }
-
-    #[test]
-    fn handles_fully_transparent_pixels() {
-        let image = assert_ok!(read_fixture(
-            &[0, 0, 0, 0],
-            ShmRequirements {
-                format: WEnum::Value(Format::Argb8888),
-                width: 1,
-                height: 1,
-                stride: 4,
-            },
-            false
-        ));
-        assert_eq!(image.rgba(), [0, 0, 0, 0]);
+        assert_eq!(image.rgba(), expected);
     }
 
     #[rstest]

@@ -31,7 +31,7 @@ pub fn run(
     .subscription(move |_| {
         Subscription::batch([
             shortcuts::subscription(settings.export_bindings).map(HostMessage::Editor),
-            event::listen_with(|event, status, _| close_on_escape(&event, status)),
+            event::listen_with(|event, _, _| close_on_escape(&event)),
         ])
     })
     .window(window::Settings {
@@ -42,7 +42,6 @@ pub fn run(
         ..Default::default()
     })
     .window_size(initial_window_size(image_size))
-    .resizable(true)
     .font(lucide_icons::LUCIDE_FONT_BYTES)
     .run()?;
     Ok(())
@@ -60,7 +59,7 @@ fn view(editor: &Editor) -> Element<'_, HostMessage> {
 }
 
 // Dismissal must also work while a widget owns the keyboard
-fn close_on_escape(event: &Event, _status: event::Status) -> Option<HostMessage> {
+fn close_on_escape(event: &Event) -> Option<HostMessage> {
     let Event::Keyboard(KeyboardEvent::KeyPressed {
         key: Key::Named(Named::Escape),
         modifiers,
@@ -102,16 +101,9 @@ mod tests {
     }
 
     #[test]
-    fn escape_closes_even_when_a_control_or_gesture_captured_it() {
-        for status in [event::Status::Ignored, event::Status::Captured] {
-            assert!(matches!(
-                close_on_escape(
-                    &press(Key::Named(Named::Escape), Modifiers::empty(), false),
-                    status,
-                ),
-                Some(HostMessage::Close),
-            ));
-        }
+    fn escape_closes_the_host() {
+        let escape = press(Key::Named(Named::Escape), Modifiers::empty(), false);
+        assert!(matches!(close_on_escape(&escape), Some(HostMessage::Close)));
     }
 
     #[test]
@@ -123,7 +115,7 @@ mod tests {
             press(Key::Named(Named::Escape), Modifiers::empty(), true),
         ];
         for event in events {
-            assert_none!(close_on_escape(&event, event::Status::Ignored));
+            assert_none!(close_on_escape(&event));
         }
     }
 }

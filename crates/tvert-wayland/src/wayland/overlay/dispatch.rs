@@ -1,6 +1,6 @@
 use crate::{
     state::State,
-    wayland::overlay::{SuggestedSurfaceSize, size::SurfaceSize, state::OverlayStatus},
+    wayland::overlay::{size::SurfaceSize, state::OverlayStatus},
 };
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
@@ -9,10 +9,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::{
 
 use wayland_client::{
     Dispatch, Proxy, delegate_noop,
-    protocol::{
-        wl_callback::{Event as CallbackEvent, WlCallback},
-        wl_surface::WlSurface,
-    },
+    protocol::{wl_callback::WlCallback, wl_surface::WlSurface},
 };
 
 impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
@@ -40,10 +37,8 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for State {
             } => {
                 layer_surface.ack_configure(serial);
 
-                let suggested = SuggestedSurfaceSize { width, height };
-
-                let Ok(size) = SurfaceSize::try_from(suggested) else {
-                    overlay.status = OverlayStatus::UnsupportedSize(suggested);
+                let Ok(size) = SurfaceSize::try_from((width, height)) else {
+                    overlay.status = OverlayStatus::UnsupportedSize { width, height };
                     return;
                 };
 
@@ -65,24 +60,18 @@ impl Dispatch<WlCallback, ()> for State {
     fn event(
         state: &mut Self,
         callback: &WlCallback,
-        event: <WlCallback as Proxy>::Event,
+        _event: <WlCallback as Proxy>::Event,
         _data: &(),
         _conn: &wayland_client::Connection,
         _qh: &wayland_client::QueueHandle<Self>,
     ) {
-        if !matches!(event, CallbackEvent::Done { .. }) {
-            return;
-        }
-
-        let Some(overlay) = state
+        if let Some(overlay) = state
             .overlays
             .values_mut()
             .find(|overlay| overlay.frame_callback.as_ref() == Some(callback))
-        else {
-            return;
-        };
-
-        drop(overlay.frame_callback.take());
+        {
+            overlay.frame_callback = None;
+        }
     }
 }
 

@@ -1,5 +1,5 @@
 use crate::{Error, region::RgbaRegion};
-use image::{Rgba, Rgba32FImage};
+use image::{Rgba, Rgba32FImage, RgbaImage, buffer::ConvertBuffer};
 
 /// Copies a region into normalized RGBA with premultiplied alpha
 pub fn premultiplied_region(rgba: &[u8], region: &RgbaRegion) -> Result<Rgba32FImage, Error> {
@@ -22,8 +22,8 @@ pub fn premultiplied_region(rgba: &[u8], region: &RgbaRegion) -> Result<Rgba32FI
     Rgba32FImage::from_raw(width, height, pixels).ok_or(Error::SizeOverflow)
 }
 
-/// Converts normalized premultiplied RGBA back to straight alpha
-pub fn unpremultiply(image: &mut Rgba32FImage) {
+/// Converts normalized premultiplied RGBA back to straight RGBA8
+pub fn unpremultiply(mut image: Rgba32FImage) -> RgbaImage {
     for Rgba(channels) in image.pixels_mut() {
         let [red, green, blue, alpha] = *channels;
         *channels = if alpha > 0.0 {
@@ -32,4 +32,5 @@ pub fn unpremultiply(image: &mut Rgba32FImage) {
             [0.0; 4]
         };
     }
+    image.convert()
 }

@@ -5,12 +5,10 @@ mod error;
 use crate::{
     args::{Args, Command, ConfigCommand, DebugCommand, TargetCommand},
     config::{AppConfig, CaptureSettings},
-    error::ConfigError,
 };
 use clap::Parser;
-use miette::{Diagnostic, IntoDiagnostic, MietteHandlerOpts, ReportHandler};
-use std::{cell::RefCell, error::Error as StdError, fmt::Debug, process::ExitCode, rc::Rc};
-use tracing_subscriber::{EnvFilter, util::SubscriberInitExt};
+use miette::IntoDiagnostic;
+use std::{cell::RefCell, rc::Rc};
 use tvert_editor::{ExportAction, Settings};
 use tvert_image::CapturedImage;
 use tvert_wayland::Wayland;
@@ -22,21 +20,8 @@ enum Outcome {
     Save,
 }
 
-fn main() -> miette::Result<ExitCode> {
-    miette::set_hook(Box::new(reported_handler))?;
-
-    let args = match Args::try_parse() {
-        Ok(args) => args,
-        Err(error) => {
-            error.print().into_diagnostic()?;
-
-            if error.use_stderr() {
-                return Ok(ExitCode::from(2));
-            }
-            return Ok(ExitCode::SUCCESS);
-        }
-    };
-
+fn main() -> miette::Result<()> {
+    let args = Args::parse();
     let config_path = args.config.as_deref();
     match args.command {
         Command::Config(ConfigCommand::Check) => {
@@ -51,19 +36,11 @@ fn main() -> miette::Result<ExitCode> {
         Command::Save(command) => run_capture(Outcome::Save, command, &config::load(config_path)?)?,
     }
 
-    Ok(ExitCode::SUCCESS)
-}
-
-fn init_tracing() -> miette::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .finish()
-        .try_init()
-        .into_diagnostic()
+    Ok(())
 }
 
 fn run_capture(outcome: Outcome, command: TargetCommand, config: &AppConfig) -> miette::Result<()> {
-    init_tracing()?;
+    tracing_subscriber::fmt::init();
 
     let (target, destination) = command.resolve(&config.capture, &config.save);
     match &target {
@@ -134,7 +111,7 @@ fn preview(
 }
 
 fn run_debug(command: DebugCommand, capture: CaptureSettings) -> miette::Result<()> {
-    init_tracing()?;
+    tracing_subscriber::fmt::init();
 
     let DebugCommand::Overlay { output } = command;
     let mut wayland = Wayland::connect().into_diagnostic()?;
@@ -147,20 +124,4 @@ fn run_debug(command: DebugCommand, capture: CaptureSettings) -> miette::Result<
     println!("Overlay configure: {configure} surface-local units");
 
     Ok(())
-}
-
-fn reported_handler(diagnostic: &(dyn Diagnostic + 'static)) -> Box<dyn ReportHandler> {
-    let error: &(dyn StdError + 'static) = diagnostic;
-    let options = MietteHandlerOpts::new();
-
-    let options = if matches!(
-        error.downcast_ref::<ConfigError>(),
-        Some(ConfigError::Deserialize(_))
-    ) {
-        options.without_cause_chain()
-    } else {
-        options
-    };
-
-    Box::new(options.build())
 }

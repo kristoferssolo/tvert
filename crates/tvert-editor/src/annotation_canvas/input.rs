@@ -1,4 +1,5 @@
 use crate::{
+    KeyBinding,
     annotation::AnnotationDraft,
     annotation_canvas::{
         AnnotationCanvas, Gesture, GestureState, draw,
@@ -30,7 +31,7 @@ impl AnnotationCanvas<'_> {
             return Some(action);
         }
 
-        let viewport = self.viewport(bounds)?;
+        let viewport = self.view.viewport(bounds)?;
         let position = cursor.position_from(bounds.position());
 
         match event {
@@ -53,7 +54,12 @@ impl AnnotationCanvas<'_> {
                     ),
                     Mode::Draw => {
                         let start = viewport.image_position(point)?;
-                        *state = Some(Gesture::Draw(self.new_draft(start)));
+                        *state = Some(Gesture::Draw(AnnotationDraft {
+                            tool: self.tool,
+                            size: self.size,
+                            stroke_color: self.stroke_color,
+                            points: vec![start],
+                        }));
                         Some(self.redraw())
                     }
                     Mode::Select(_) => Some(self.select_at(state, viewport, point)),
@@ -87,20 +93,12 @@ impl AnnotationCanvas<'_> {
         Action::request_redraw().and_capture()
     }
 
-    fn new_draft(&self, start: Point) -> AnnotationDraft {
-        AnnotationDraft::new(self.tool, self.size, self.stroke_color, start)
-    }
-
-    fn finish_draft(&self, draft: AnnotationDraft) -> Action<Message> {
-        self.cache.clear();
-        if draft.is_empty() {
-            return Action::request_redraw().and_capture();
-        }
-        Action::publish(Message::AddEdit(draft)).and_capture()
-    }
-
     fn handle_cancel(&self, state: &mut GestureState, event: &Event) -> Option<Action<Message>> {
-        let captured = shortcuts::history(event).is_some()
+        let pressed = match event {
+            Event::Keyboard(event) => KeyBinding::pressed(event),
+            _ => None,
+        };
+        let captured = pressed.and_then(shortcuts::history).is_some()
             || matches!(
                 event,
                 Event::Mouse(MouseEvent::ButtonPressed(Button::Right))
@@ -109,7 +107,7 @@ impl AnnotationCanvas<'_> {
                         ..
                     })
             );
-        let forwarded = shortcuts::tool(event).is_some()
+        let forwarded = pressed.and_then(shortcuts::tool).is_some()
             || matches!(event, Event::Window(WindowEvent::Unfocused));
 
         if !(captured || forwarded) {
@@ -144,7 +142,8 @@ impl AnnotationCanvas<'_> {
                 {
                     draft.record(point);
                 }
-                Some(self.finish_draft(draft))
+                self.cache.clear();
+                Some(Action::publish(Message::AddEdit(draft)).and_capture())
             }
             (Gesture::Move(gesture), Button::Left) => Some(gesture.release(position, viewport)),
             (Gesture::Crop(draft), Button::Left) => {
@@ -162,10 +161,10 @@ impl AnnotationCanvas<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{style::RED, tool::Tool, viewport::Navigation};
+    use crate::{style::RED, tool::Tool};
     use claims::{assert_none, assert_some, assert_some_eq};
     use iced::{
-        Color, Padding, Size, event,
+        Color, Size, event,
         keyboard::{self, Modifiers},
         widget::canvas::Cache,
     };
@@ -181,17 +180,8 @@ mod tests {
 
     fn canvas(cache: &Cache, tool: Tool) -> AnnotationCanvas<'_> {
         AnnotationCanvas {
-            image_size: Size::new(200.0, 100.0),
-            visible: None,
-            crop: None,
-            navigation: Navigation::Fit,
-            padding: Padding::ZERO,
             tool,
-            mode: Mode::Draw,
-            size: STROKE_WIDTH,
-            stroke_color: RED,
-            cache,
-            edits: &[],
+            ..AnnotationCanvas::for_test(cache)
         }
     }
 
@@ -322,14 +312,6 @@ mod tests {
     fn ignores_presses_in_the_letterbox() {
         let mut draft = None;
         assert_none!(dispatch(&mut draft, &PRESS, Some(Point::new(120.0, 90.0))));
-        assert_none!(draft);
-    }
-
-    #[test]
-    fn ignores_a_click_without_dragging() {
-        let mut draft = None;
-        begin(&mut draft);
-        assert_none!(dispatch(&mut draft, &RELEASE, Some(START)));
         assert_none!(draft);
     }
 

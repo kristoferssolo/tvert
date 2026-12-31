@@ -1,14 +1,9 @@
-use crate::{
-    OutputId,
-    global::Global,
-    state::State,
-    wayland::{OutputState, output::OutputData},
-};
+use crate::{OutputId, state::State, wayland::OutputState};
 use std::{collections::HashMap, ops::RangeInclusive};
 use tracing::{trace, warn};
 use wayland_client::{
     Dispatch, Proxy, QueueHandle,
-    globals::GlobalListContents,
+    globals::{Global, GlobalListContents},
     protocol::{
         wl_output::WlOutput,
         wl_registry::{Event, WlRegistry},
@@ -16,8 +11,13 @@ use wayland_client::{
 };
 
 impl State {
-    pub fn bind_advertised_globals(&mut self, registry: &WlRegistry, qh: &QueueHandle<Self>) {
-        for global in self.globals.clone() {
+    pub fn bind_advertised_globals(
+        &mut self,
+        registry: &WlRegistry,
+        globals: &GlobalListContents,
+        qh: &QueueHandle<Self>,
+    ) {
+        for global in globals.clone_list() {
             self.bind_global(registry, qh, &global);
         }
         self.request_xdg_outputs(qh);
@@ -62,27 +62,8 @@ impl State {
             return;
         }
 
-        let proxy = registry.bind(global.name, 4, qh, OutputData { id });
+        let proxy = registry.bind(global.name, 4, qh, id);
         self.output_states.insert(id, OutputState::new(proxy));
-    }
-
-    fn remove_global(&mut self, name: u32) {
-        let interface = self
-            .globals
-            .iter()
-            .find(|global| global.name == name)
-            .map(|global| global.interface.clone());
-
-        let Some(interface) = interface else { return };
-
-        self.globals.retain(|global| global.name != name);
-
-        if interface == WlOutput::interface().name {
-            self.remove_output(OutputId(name));
-            return;
-        }
-
-        self.remove_singleton(name);
     }
 
     fn remove_output(&mut self, id: OutputId) {
@@ -100,9 +81,7 @@ impl State {
             xdg_output.destroy();
         }
 
-        if output.proxy.version() >= 3 {
-            output.proxy.release();
-        }
+        output.proxy.release();
     }
 
     fn remove_singleton(&mut self, name: u32) {
@@ -154,7 +133,7 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
         state: &mut Self,
         registry: &WlRegistry,
         event: <WlRegistry as Proxy>::Event,
-        _data: &GlobalListContents,
+        globals: &GlobalListContents,
         _conn: &wayland_client::Connection,
         qh: &QueueHandle<Self>,
     ) {
@@ -170,13 +149,13 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
                     version,
                 };
 
-                state.globals.push(global.clone());
                 state.bind_global(registry, qh, &global);
                 state.request_xdg_outputs(qh);
             }
             Event::GlobalRemove { name } => {
-                state.remove_global(name);
-                state.bind_advertised_globals(registry, qh);
+                state.remove_output(OutputId(name));
+                state.remove_singleton(name);
+                state.bind_advertised_globals(registry, globals, qh);
             }
             other => {
                 trace!(?other, "ignored registry event");

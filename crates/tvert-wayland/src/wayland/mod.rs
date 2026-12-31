@@ -12,7 +12,7 @@ pub use output::OutputState;
 pub use overlay::{DesktopPosition, OverlayState, SelectionState};
 pub use screencopy::ScreencopyState;
 
-use crate::{Error, Output, global::Global, state::State};
+use crate::{Error, Output, state::State};
 use tracing::{debug, trace};
 use wayland_client::{Connection, EventQueue, globals::registry_queue_init};
 
@@ -36,21 +36,8 @@ impl Wayland {
         let (globals, event_queue) = registry_queue_init::<State>(&connection)?;
         let queue_handle = event_queue.handle();
 
-        let mut state = State {
-            globals: globals
-                .contents()
-                .clone_list()
-                .into_iter()
-                .map(|global| Global {
-                    name: global.name,
-                    interface: global.interface,
-                    version: global.version,
-                })
-                .collect(),
-            ..Default::default()
-        };
-
-        state.bind_advertised_globals(globals.registry(), &queue_handle);
+        let mut state = State::default();
+        state.bind_advertised_globals(globals.registry(), globals.contents(), &queue_handle);
 
         let mut wayland = Self { event_queue, state };
 
@@ -67,8 +54,8 @@ impl Wayland {
             "capture global binding status"
         );
 
-        for global in &wayland.state.globals {
-            trace!(%global, "advertised global");
+        for global in globals.contents().clone_list() {
+            trace!(?global, "advertised global");
         }
         for output in wayland.state.outputs.values() {
             trace!(%output, "discovered output");

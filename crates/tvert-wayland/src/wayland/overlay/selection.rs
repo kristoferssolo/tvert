@@ -26,7 +26,13 @@ impl Gesture {
 
     /// Returns normalized desktop bounds, or `None` for a gesture without area
     pub fn bounds(self) -> Option<RegionBounds> {
-        RegionBounds::from_positions(self.start, self.end)
+        let (start, end) = (self.start, self.end);
+        RegionBounds::new(
+            start.x().min(end.x()),
+            start.y().min(end.y()),
+            start.x().max(end.x()),
+            start.y().max(end.y()),
+        )
     }
 
     pub const fn origin(self) -> OutputId {
@@ -60,29 +66,23 @@ impl SelectionState {
 
     /// Updates an active drag's endpoint
     pub const fn update(&mut self, position: DesktopPosition) {
-        let Self::Dragging(gesture) = self else {
-            return;
-        };
-
-        gesture.end = position;
+        if let Self::Dragging(gesture) = self {
+            gesture.end = position;
+        }
     }
 
     /// Completes an active drag using its latest endpoint
     pub const fn finish(&mut self) {
-        let Self::Dragging(gesture) = *self else {
-            return;
-        };
-
-        *self = Self::Complete(gesture);
+        if let Self::Dragging(gesture) = *self {
+            *self = Self::Complete(gesture);
+        }
     }
 
     /// Discards an unfinished drag, preserving any completed selection
     pub const fn cancel_drag(&mut self) {
-        if !matches!(self, Self::Dragging { .. }) {
-            return;
+        if matches!(self, Self::Dragging(_)) {
+            *self = Self::Idle;
         }
-
-        *self = Self::Idle;
     }
 
     /// Takes a completed gesture, leaving the selection idle
@@ -109,7 +109,7 @@ impl SelectionState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::overlay::{SuggestedSurfaceSize, SurfacePosition};
+    use crate::wayland::overlay::SurfacePosition;
     use claims::{assert_none, assert_ok, assert_some, assert_some_eq};
     use std::num::NonZeroU32;
 
@@ -117,10 +117,7 @@ mod tests {
     const RIGHT: OutputId = OutputId(2);
 
     fn size() -> SurfaceSize {
-        assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width: 100,
-            height: 80,
-        }))
+        assert_ok!(SurfaceSize::try_from((100, 80)))
     }
 
     fn area(x: i32, y: i32) -> LogicalRect {

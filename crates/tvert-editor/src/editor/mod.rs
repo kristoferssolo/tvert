@@ -21,7 +21,7 @@ use crate::{
     },
     export::ExportAction,
     mode::Mode,
-    render::render_image,
+    render::image_from_handle,
     size::Sizes,
     tool::Tool,
     viewport::Navigation,
@@ -95,22 +95,24 @@ impl Editor {
         }
         match message {
             Message::AddEdit(draft) => {
-                let Ok(edit) = Edit::try_from(draft) else {
-                    return Task::none();
-                };
-                self.update_document(|document| {
-                    document.record(Change::Insert(document.edits().len(), edit))
-                });
+                if let Some(edit) = Edit::from_draft(draft) {
+                    self.update_document(|document| {
+                        document.record(Change::Insert(document.edits().len(), edit))
+                    });
+                }
             }
-            Message::SelectTool(tool) => self.select_tool(tool),
-            Message::SelectionMode => self.enter_selection_mode(),
+            Message::SelectTool(tool) => {
+                self.tool = tool;
+                self.enter_mode(Mode::Draw);
+            }
+            Message::SelectionMode => self.enter_mode(Mode::Select(None)),
             Message::SelectEdit(index) => self.select_edit(index),
             Message::DeleteSelected => {
                 if let Mode::Select(Some(index)) = self.mode {
                     self.update_document(|document| document.record(Change::Remove(index)));
                 }
             }
-            Message::CropMode => self.enter_crop_mode(),
+            Message::CropMode => self.enter_mode(Mode::Crop(None)),
             Message::Crop(crop) => {
                 if let Mode::Crop(proposed) = &mut self.mode {
                     *proposed = Some(crop);
@@ -120,34 +122,13 @@ impl Editor {
             Message::ResetCrop => self.reset_crop(),
             Message::Move(message) => self.update_move(message),
             Message::Text(message) => return self.update_text(message),
-            Message::Navigate(navigation) => {
-                self.navigation = navigation;
-                return Task::none();
-            }
-            Message::SelectStrokeColor(stroke_color) => {
-                self.select_stroke_color(stroke_color);
-                return Task::none();
-            }
-            Message::Size(message) => {
-                self.update_size(message);
-                return Task::none();
-            }
-            Message::ToggleColorPalette => {
-                self.toggle_color_palette();
-                return Task::none();
-            }
-            Message::CloseColorPalette => {
-                self.close_color_palette();
-                return Task::none();
-            }
-            Message::SelectStrokeSelection(selection) => {
-                self.select_stroke_selection(selection);
-                return Task::none();
-            }
-            Message::EditColorHex(value) => {
-                self.edit_color_hex(value);
-                return Task::none();
-            }
+            Message::Navigate(navigation) => self.navigation = navigation,
+            Message::SelectStrokeColor(color) => self.select_stroke_color(color),
+            Message::Size(message) => self.update_size(message),
+            Message::ToggleColorPalette => self.show_color_palette(!self.color_palette_open),
+            Message::CloseColorPalette => self.show_color_palette(false),
+            Message::SelectStrokeSelection(selection) => self.select_stroke_selection(selection),
+            Message::EditColorHex(value) => self.edit_color_hex(value),
             Message::Undo => {
                 self.update_document(Document::undo);
             }
@@ -156,13 +137,12 @@ impl Editor {
             }
             Message::Export(action) => return self.export(action),
         }
-        self.cache.clear();
         Task::none()
     }
 
     /// Returns the committed image at full resolution, cropped for export.
     fn render_image(&self) -> Result<CapturedImage, Error> {
-        let image = render_image(self.document.preview(), &[])?;
+        let image = image_from_handle(self.document.preview())?;
         match self.document.crop() {
             Some(crop) => crop.apply(&image),
             None => Ok(image),
@@ -188,7 +168,7 @@ impl Editor {
     /// Discards unapplied size text and closes the color palette.
     fn dismiss_controls(&mut self) {
         self.size_input = None;
-        self.close_color_palette();
+        self.show_color_palette(false);
     }
 
     /// Runs a document operation, shows its result, and returns whether it applied.
@@ -203,6 +183,7 @@ impl Editor {
         match operation(&mut self.document) {
             Ok(()) => {
                 self.error = None;
+                self.cache.clear();
                 if self.document.edits().len() != count {
                     self.select_edit(None);
                 }

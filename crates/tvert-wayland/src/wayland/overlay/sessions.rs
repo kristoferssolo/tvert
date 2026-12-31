@@ -2,9 +2,10 @@ use std::time::Instant;
 
 use crate::{
     Error, OutputId, RegionSelection, Wayland,
+    error::require,
     wayland::{
         overlay::{
-            OverlayBuffer, SuggestedSurfaceSize, SurfaceRect,
+            SurfaceRect,
             complted::Selected,
             render,
             selector::SelectionTarget,
@@ -16,13 +17,9 @@ use crate::{
 };
 use tracing::debug;
 use tvert_image::{CapturedImage, ImageTransform};
-use wayland_client::{
-    Proxy,
-    protocol::{wl_compositor::WlCompositor, wl_output::Transform, wl_shm::WlShm},
-};
-use wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
+use wayland_client::protocol::wl_output::Transform;
 use wayland_protocols_wlr::layer_shell::v1::client::{
-    zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1},
+    zwlr_layer_shell_v1::Layer,
     zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity},
 };
 
@@ -30,8 +27,8 @@ impl Wayland {
     /// Creates an overlay and waits for its initial configuration.
     ///
     /// Retains the surface without attaching a buffer or requesting keyboard focus. Replaces any
-    /// overlay already retained for the same output. Returns the raw suggested
-    /// dimensions, including zero dimensions the client would need to choose.
+    /// overlay already retained for the same output. Returns the configured
+    /// dimensions.
     ///
     /// # Errors
     ///
@@ -40,24 +37,10 @@ impl Wayland {
     /// - [`Error::UnknownOutput`] if the output is no longer tracked.
     /// - [`Error::OverlayClosed`] if the compositor closes the overlay.
     /// - [`Error::Dispatch`] if communicating with the compositor fails.
-    pub fn prepare_overlay(&mut self, output_id: OutputId) -> Result<SuggestedSurfaceSize, Error> {
-        let Some(compositor) = self.state.compositor.as_ref() else {
-            return Err(Error::MissingGlobal {
-                interface: WlCompositor::interface().name,
-            });
-        };
-
-        let Some(layer_shell) = self.state.layer_shell.as_ref() else {
-            return Err(Error::MissingGlobal {
-                interface: ZwlrLayerShellV1::interface().name,
-            });
-        };
-
-        let Some(viewporter) = self.state.viewporter.as_ref() else {
-            return Err(Error::MissingGlobal {
-                interface: WpViewporter::interface().name,
-            });
-        };
+    pub fn prepare_overlay(&mut self, output_id: OutputId) -> Result<SurfaceSize, Error> {
+        let compositor = require(self.state.compositor.as_ref())?;
+        let layer_shell = require(self.state.layer_shell.as_ref())?;
+        let viewporter = require(self.state.viewporter.as_ref())?;
 
         let Some(output) = self.state.output_states.get(&output_id) else {
             return Err(Error::UnknownOutput(output_id));
@@ -80,7 +63,9 @@ impl Wayland {
         layer_surface.set_exclusive_zone(-1);
         layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);
 
-        let previous = self.state.overlays.insert(
+        surface.commit();
+
+        self.state.overlays.insert(
             output_id,
             OverlayState {
                 surface,
@@ -91,11 +76,6 @@ impl Wayland {
                 frame_callback: None,
             },
         );
-        drop(previous);
-
-        if let Some(overlay) = self.state.overlays.get(&output_id) {
-            overlay.surface.commit();
-        }
 
         loop {
             let Some(overlay) = self.state.overlays.get(&output_id) else {
@@ -106,16 +86,11 @@ impl Wayland {
                 OverlayStatus::Waiting => {
                     self.event_queue.blocking_dispatch(&mut self.state)?;
                 }
-                OverlayStatus::Configured(configure) => {
-                    return Ok(configure.into());
-                }
-                OverlayStatus::UnsupportedSize(size) => {
+                OverlayStatus::Configured(size) => return Ok(size),
+                OverlayStatus::UnsupportedSize { width, height } => {
                     drop(self.state.overlays.remove(&output_id));
 
-                    return Err(Error::UnsupportedOverlaySize {
-                        width: size.width,
-                        height: size.height,
-                    });
+                    return Err(Error::UnsupportedOverlaySize { width, height });
                 }
                 OverlayStatus::Closed | OverlayStatus::Cancelled => {
                     drop(self.state.overlays.remove(&output_id));
@@ -186,20 +161,6 @@ impl Wayland {
             .and_then(Selected::into_desktop_region))
     }
 
-    pub(super) fn prepare_selection_overlay(
-        &mut self,
-        output_id: OutputId,
-    ) -> Result<SurfaceSize, Error> {
-        self.prepare_overlay(output_id)?;
-        self.state
-            .overlays
-            .get(&output_id)
-            .ok_or(Error::OverlayClosed)?
-            .status
-            .size()?
-            .ok_or(Error::OverlayClosed)
-    }
-
     fn select(&mut self, target: SelectionTarget) -> Result<Option<Selected>, Error> {
         self.state.reset_selector_input();
         self.state.overlays.clear();
@@ -231,11 +192,7 @@ impl Wayland {
     ) -> Result<(), Error> {
         let image = render::selection_preview(image, rectangle, size, orientation)?;
 
-        let Some(shm) = self.state.shm.as_ref() else {
-            return Err(Error::MissingGlobal {
-                interface: WlShm::interface().name,
-            });
-        };
+        let shm = require(self.state.shm.as_ref())?;
 
         let queue_handle = self.event_queue.handle();
         let buffer = ShmBuffer::from_image(shm, &self.state.shm_formats, &image, &queue_handle)?;
@@ -257,7 +214,7 @@ impl Wayland {
         overlay.surface.damage_buffer(0, 0, width, height);
         overlay.frame_callback = Some(overlay.surface.frame(&queue_handle, ()));
 
-        let previous = overlay.buffer.replace(OverlayBuffer::Submitted(buffer));
+        let previous = overlay.buffer.replace(buffer);
         overlay.surface.commit();
         drop(previous);
 

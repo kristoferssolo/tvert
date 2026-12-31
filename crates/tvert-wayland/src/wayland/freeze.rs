@@ -41,31 +41,25 @@ impl Wayland {
         freeze_from(self)
     }
 
-    pub(super) fn validate_frozen_ouputs<'a>(
+    pub(super) fn validate_frozen_outputs<'a>(
         &self,
-        outputs: impl IntoIterator<Item = &'a FrozenOutput>,
+        mut outputs: impl ExactSizeIterator<Item = &'a FrozenOutput>,
     ) -> Result<(), Error> {
-        let mut count = 0usize;
-        for frozen in outputs {
-            count = count.saturating_add(1);
-            let unchanged = self.state.outputs.get(&frozen.output.id) == Some(&frozen.output)
-                && self
-                    .state
-                    .output_states
-                    .get(&frozen.output.id)
-                    .is_some_and(|output| {
+        let unchanged = outputs.len() == self.state.outputs.len()
+            && outputs.all(|frozen| {
+                let id = &frozen.output.id;
+                self.state.outputs.get(id) == Some(&frozen.output)
+                    && self.state.output_states.get(id).is_some_and(|output| {
                         output
                             .displayed_transform()
                             .is_ok_and(|orientation| orientation == frozen.orientation)
-                    });
-            if !unchanged {
-                return Err(Error::OutputsChanged);
-            }
+                    })
+            });
+        if unchanged {
+            Ok(())
+        } else {
+            Err(Error::OutputsChanged)
         }
-        if count != self.state.outputs.len() {
-            return Err(Error::OutputsChanged);
-        }
-        Ok(())
     }
 }
 

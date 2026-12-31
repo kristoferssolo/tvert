@@ -23,9 +23,7 @@ pub fn selection(
         return Ok(None);
     };
 
-    let image = image
-        .crop(bounds.x().clone(), bounds.y().clone())?
-        .transformed(transform)?;
+    let image = image.crop(bounds.x, bounds.y)?.transformed(transform)?;
 
     Ok(Some(image))
 }
@@ -33,21 +31,15 @@ pub fn selection(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wayland::{
-        output::buffer_to_surface,
-        overlay::{SuggestedSurfaceSize, SurfacePosition},
-    };
+    use crate::wayland::{output::buffer_to_surface, overlay::SurfacePosition};
     use claims::{assert_ok, assert_some};
     use rstest::rstest;
-    use std::num::NonZeroU32;
+
     use tvert_image::PixelSize;
     use wayland_client::protocol::wl_output::Transform;
 
     fn pixels(width: u32, height: u32) -> PixelSize {
-        PixelSize::new(
-            assert_some!(NonZeroU32::new(width)),
-            assert_some!(NonZeroU32::new(height)),
-        )
+        assert_ok!(PixelSize::try_from((width, height)))
     }
 
     // Frozen buffer:
@@ -76,10 +68,7 @@ mod tests {
             .flat_map(|value| [value, 20, 30, value])
             .collect::<Vec<_>>();
         let image = assert_ok!(CapturedImage::new(pixels(4, 3), original.clone()));
-        let surface = assert_ok!(SurfaceSize::try_from(SuggestedSurfaceSize {
-            width,
-            height,
-        }));
+        let surface = assert_ok!(SurfaceSize::try_from((width, height)));
         let rectangle = assert_some!(SurfaceRect::from_position(
             assert_some!(SurfacePosition::new(0.0, 0.0)),
             assert_some!(SurfacePosition::new(4.0, 2.0)),

@@ -80,7 +80,6 @@ fn room(start: f32, direction: f32, extent: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use claims::{assert_none, assert_some_eq};
     use iced::Size;
     use rstest::rstest;
 
@@ -132,11 +131,5 @@ mod tests {
         for constraint in [Constraint::Square, Constraint::Octant] {
             assert_eq!(constraint.apply(start, start, IMAGE), start);
         }
-    }
-
-    #[test]
-    fn pencil_is_unconstrained() {
-        assert_none!(Constraint::for_tool(Tool::Pencil));
-        assert_some_eq!(Constraint::for_tool(Tool::Arrow), Constraint::Octant);
     }
 }

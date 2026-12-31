@@ -11,7 +11,6 @@ description = "A Wayland-native screenshot tool for Linux, built in Rust"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-tvert-cli = { path = "crates/tvert-cli" }
 tvert-editor = { path = "crates/tvert-editor" }
 tvert-image = { path = "crates/tvert-image" }
 tvert-wayland = { path = "crates/tvert-wayland" }

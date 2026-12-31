@@ -12,13 +12,17 @@ use crate::{
     editor::Message,
     mode::Mode,
     tool::Tool,
-    viewport::{Navigation, Viewport},
+    viewport::View,
 };
+#[cfg(test)]
+use crate::{style::RED, viewport::Navigation};
 use iced::{
-    Color, Padding, Rectangle, Renderer, Size, Theme, keyboard,
+    Color, Rectangle, Renderer, Theme, keyboard,
     mouse::{self, Cursor},
     widget::canvas::{Cache, Frame, Program},
 };
+#[cfg(test)]
+use iced::{Padding, Size};
 
 /// A pointer gesture in progress on the canvas.
 ///
@@ -47,12 +51,8 @@ pub struct CanvasState {
 }
 
 pub struct AnnotationCanvas<'a> {
-    pub image_size: Size,
-    /// The shown part of the image, or `None` for all of it
-    pub visible: Option<Rectangle>,
+    pub view: View,
     pub crop: Option<Crop>,
-    pub navigation: Navigation,
-    pub padding: Padding,
     pub tool: Tool,
     pub mode: Mode,
     pub size: u16,
@@ -86,7 +86,7 @@ impl Program<Message> for AnnotationCanvas<'_> {
         bounds: Rectangle,
         _cursor: Cursor,
     ) -> Vec<iced::widget::canvas::Geometry<Renderer>> {
-        let Some(viewport) = self.viewport(bounds) else {
+        let Some(viewport) = self.view.viewport(bounds) else {
             return Vec::new();
         };
 
@@ -94,7 +94,7 @@ impl Program<Message> for AnnotationCanvas<'_> {
             .cache
             .draw_with_bounds(renderer, viewport.bounds, |frame| {
                 if let Some(Gesture::Draw(draft)) = &state.gesture
-                    && let Ok(edit) = Edit::try_from(draft.clone())
+                    && let Some(edit) = Edit::from_draft(draft.clone())
                 {
                     edit.draw_draft(frame, viewport);
                 }
@@ -117,6 +117,7 @@ impl Program<Message> for AnnotationCanvas<'_> {
             return mouse::Interaction::Grabbing;
         }
         let over_image = self
+            .view
             .viewport(bounds)
             .zip(cursor.position_in(bounds))
             .and_then(|(viewport, point)| viewport.image_position(point))
@@ -133,14 +134,24 @@ impl Program<Message> for AnnotationCanvas<'_> {
     }
 }
 
-impl AnnotationCanvas<'_> {
-    fn viewport(&self, bounds: Rectangle) -> Option<Viewport> {
-        Viewport::navigated(
-            self.image_size,
-            self.visible,
-            bounds,
-            self.padding,
-            self.navigation,
-        )
+#[cfg(test)]
+impl<'a> AnnotationCanvas<'a> {
+    /// Fits an uncropped 200 by 100 image and draws red rectangles
+    fn for_test(cache: &'a Cache) -> Self {
+        Self {
+            view: View {
+                image_size: Size::new(200.0, 100.0),
+                area: None,
+                padding: Padding::ZERO,
+                navigation: Navigation::Fit,
+            },
+            crop: None,
+            tool: Tool::Rectangle,
+            mode: Mode::Draw,
+            size: 4,
+            stroke_color: RED,
+            edits: &[],
+            cache,
+        }
     }
 }

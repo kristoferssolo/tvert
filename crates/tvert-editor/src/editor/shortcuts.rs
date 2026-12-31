@@ -1,7 +1,7 @@
 use crate::{KeyBinding, Tool, editor::message::Message, export::ExportBindings};
 use iced::{
-    Event, Subscription, event,
-    keyboard::{Event as KeyboardEvent, Key, Modifiers, key::Named},
+    Subscription,
+    keyboard::{self, Event, Key, Modifiers, key::Named},
 };
 use strum::VariantArray;
 
@@ -13,66 +13,58 @@ pub const CROP_KEY: char = 'K';
 
 /// Publishes shortcut messages for keyboard events that no widget captured
 pub fn subscription(exports: ExportBindings) -> Subscription<Message> {
-    event::listen_with(|event, status, _| {
-        matches!(event, Event::Keyboard(_)).then_some((event, status))
-    })
-    .with(exports)
-    .filter_map(|(exports, (event, status))| parse(&event, status, exports))
+    keyboard::listen()
+        .with(exports)
+        .filter_map(|(exports, event)| parse(&event, exports))
 }
 
-pub fn parse(event: &Event, status: event::Status, exports: ExportBindings) -> Option<Message> {
-    if status != event::Status::Ignored {
-        return None;
-    }
-    built_in(event).or_else(|| match event {
-        Event::Keyboard(event) => exports.action(event).map(Message::Export),
-        _ => None,
-    })
+fn parse(event: &Event, exports: ExportBindings) -> Option<Message> {
+    let Some(pressed) = KeyBinding::pressed(event) else {
+        return selection(event);
+    };
+    history(pressed)
+        .or_else(|| tool(pressed))
+        .or_else(|| exports.action(pressed).map(Message::Export))
 }
 
-/// Names the history, tool, or selection action that already handles `binding`
+/// Names the history or tool action that already handles `binding`
 pub fn reserved_by(binding: KeyBinding) -> Option<String> {
-    let name = match built_in(&Event::Keyboard(binding.press()))? {
+    let name = match history(binding).or_else(|| tool(binding))? {
         Message::Undo => "undo".to_owned(),
         Message::Redo => "redo".to_owned(),
         Message::SelectTool(tool) => format!("the {tool} tool"),
         Message::SelectionMode => "selection mode".to_owned(),
         Message::CropMode => "crop mode".to_owned(),
-        // Delete, Backspace, Escape, and Enter, which bindings cannot express
-        _ => "the selection".to_owned(),
+        _ => return None,
     };
     Some(name)
 }
 
-fn built_in(event: &Event) -> Option<Message> {
-    history(event)
-        .or_else(|| tool(event))
-        .or_else(|| selection(event))
-}
-
-pub fn history(event: &Event) -> Option<Message> {
-    match control_key(event)? {
+pub fn history(KeyBinding { key, modifiers }: KeyBinding) -> Option<Message> {
+    if modifiers.difference(Modifiers::SHIFT) != Modifiers::CTRL {
+        return None;
+    }
+    match (key, modifiers.shift()) {
         ('z', false) => Some(Message::Undo),
         ('z', true) | ('y', false) => Some(Message::Redo),
         _ => None,
     }
 }
 
-pub fn tool(event: &Event) -> Option<Message> {
-    let (character, modifiers) = character_key(event)?;
-    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+pub fn tool(KeyBinding { key, modifiers }: KeyBinding) -> Option<Message> {
+    if !modifiers.difference(Modifiers::SHIFT).is_empty() {
         return None;
     }
-    if SELECT_KEY.eq_ignore_ascii_case(&character) {
+    if SELECT_KEY.eq_ignore_ascii_case(&key) {
         return Some(Message::SelectionMode);
     }
-    if CROP_KEY.eq_ignore_ascii_case(&character) {
+    if CROP_KEY.eq_ignore_ascii_case(&key) {
         return Some(Message::CropMode);
     }
     Tool::VARIANTS
         .iter()
         .copied()
-        .find(|&tool| tool_key(tool).eq_ignore_ascii_case(&character))
+        .find(|&tool| tool_key(tool).eq_ignore_ascii_case(&key))
         .map(Message::SelectTool)
 }
 
@@ -90,18 +82,18 @@ pub const fn tool_key(tool: Tool) -> char {
     }
 }
 
-fn selection(event: &Event) -> Option<Message> {
-    let Event::Keyboard(KeyboardEvent::KeyPressed {
+const fn selection(event: &Event) -> Option<Message> {
+    let Event::KeyPressed {
         key: Key::Named(named),
         modifiers,
         repeat: false,
         ..
-    }) = event
+    } = event
     else {
         return None;
     };
 
-    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+    if !modifiers.difference(Modifiers::SHIFT).is_empty() {
         return None;
     }
 
@@ -113,49 +105,6 @@ fn selection(event: &Event) -> Option<Message> {
     }
 }
 
-fn control_key(event: &Event) -> Option<(char, bool)> {
-    let Event::Keyboard(KeyboardEvent::KeyPressed {
-        key: Key::Character(character),
-        modifiers,
-        repeat: false,
-        ..
-    }) = event
-    else {
-        return None;
-    };
-
-    if !modifiers.control() || modifiers.alt() || modifiers.logo() {
-        return None;
-    }
-
-    let mut characters = character.chars();
-    let character = characters.next()?;
-    if characters.next().is_some() {
-        return None;
-    }
-
-    Some((character.to_ascii_lowercase(), modifiers.shift()))
-}
-
-fn character_key(event: &Event) -> Option<(char, Modifiers)> {
-    let Event::Keyboard(KeyboardEvent::KeyPressed {
-        key: Key::Character(character),
-        modifiers,
-        repeat: false,
-        ..
-    }) = event
-    else {
-        return None;
-    };
-
-    let mut characters = character.chars();
-    let character = characters.next()?;
-    if characters.next().is_some() {
-        return None;
-    }
-    Some((character, *modifiers))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,7 +114,7 @@ mod tests {
     use rstest::rstest;
 
     fn press(key: Key, modifiers: Modifiers, repeat: bool) -> Event {
-        Event::Keyboard(KeyboardEvent::KeyPressed {
+        Event::KeyPressed {
             key: key.clone(),
             modified_key: key,
             physical_key: key::Physical::Code(key::Code::KeyZ),
@@ -173,7 +122,7 @@ mod tests {
             modifiers,
             text: None,
             repeat,
-        })
+        }
     }
 
     fn key_press(character: &str, modifiers: Modifiers, repeat: bool) -> Event {
@@ -182,18 +131,6 @@ mod tests {
 
     fn exports() -> ExportBindings {
         ExportBindings::parse("Ctrl+C", "Ctrl+S", "Ctrl+Shift+C")
-    }
-
-    #[rstest]
-    #[case("z", Modifiers::CTRL, Message::Undo)]
-    #[case("y", Modifiers::CTRL, Message::Redo)]
-    fn parses_history(
-        #[case] character: &str,
-        #[case] modifiers: Modifiers,
-        #[case] expected: Message,
-    ) {
-        let event = key_press(character, modifiers, false);
-        assert_some_eq!(parse(&event, event::Status::Ignored, exports()), expected);
     }
 
     #[test]
@@ -209,71 +146,45 @@ mod tests {
         for (character, expected) in bindings {
             let character = character.to_ascii_lowercase().to_string();
             assert_some_eq!(
-                parse(
-                    &key_press(&character, Modifiers::empty(), false),
-                    event::Status::Ignored,
-                    exports()
-                ),
+                parse(&key_press(&character, Modifiers::empty(), false), exports()),
                 expected,
             );
         }
     }
 
     #[rstest]
+    #[case("z", Modifiers::CTRL, Message::Undo)]
+    #[case("y", Modifiers::CTRL, Message::Redo)]
     #[case("Z", Modifiers::CTRL | Modifiers::SHIFT, Message::Redo)]
     #[case("R", Modifiers::SHIFT, Message::SelectTool(Tool::Rectangle))]
-    fn ignores_character_case(
+    fn parses_shortcuts_in_either_case(
         #[case] character: &str,
         #[case] modifiers: Modifiers,
         #[case] expected: Message,
     ) {
-        assert_some_eq!(
-            parse(
-                &key_press(character, modifiers, false),
-                event::Status::Ignored,
-                exports()
-            ),
-            expected,
-        );
-    }
-    #[rstest]
-    #[case(Modifiers::CTRL, false)]
-    #[case(Modifiers::ALT, false)]
-    #[case(Modifiers::LOGO, false)]
-    #[case(Modifiers::empty(), true)]
-    fn ignores_modified_and_repeated_tool_keys(#[case] modifiers: Modifiers, #[case] repeat: bool) {
-        let event = key_press("r", modifiers, repeat);
-        assert_none!(tool(&event));
-    }
-
-    #[rstest]
-    #[case(Modifiers::empty(), false)]
-    #[case(Modifiers::CTRL | Modifiers::ALT, false)]
-    #[case(Modifiers::CTRL | Modifiers::LOGO, false)]
-    #[case(Modifiers::CTRL, true)]
-    fn rejects_invalid_control_keys(#[case] modifiers: Modifiers, #[case] repeat: bool) {
-        let event = key_press("z", modifiers, repeat);
-        assert_none!(control_key(&event));
-    }
-
-    #[rstest]
-    #[case("y", Modifiers::CTRL | Modifiers::SHIFT)]
-    #[case("s", Modifiers::CTRL | Modifiers::SHIFT)]
-    #[case("x", Modifiers::CTRL)]
-    fn ignores_unbound_keys(#[case] character: &str, #[case] modifiers: Modifiers) {
         let event = key_press(character, modifiers, false);
-        assert_none!(parse(&event, event::Status::Ignored, exports()));
+        assert_some_eq!(parse(&event, exports()), expected);
     }
 
     #[rstest]
-    #[case("z", Modifiers::CTRL)]
-    #[case("r", Modifiers::empty())]
-    fn ignores_captured_events(#[case] character: &str, #[case] modifiers: Modifiers) {
-        assert_none!(parse(
-            &key_press(character, modifiers, false),
-            event::Status::Captured,
-            exports()
-        ));
+    #[case::modified_tool("r", Modifiers::CTRL, false)]
+    #[case::modified_tool("r", Modifiers::ALT, false)]
+    #[case::modified_tool("r", Modifiers::LOGO, false)]
+    #[case::repeated_tool("r", Modifiers::empty(), true)]
+    #[case::unmodified_history("z", Modifiers::empty(), false)]
+    #[case::extra_modifier("z", Modifiers::CTRL | Modifiers::ALT, false)]
+    #[case::extra_modifier("z", Modifiers::CTRL | Modifiers::LOGO, false)]
+    #[case::repeated_history("z", Modifiers::CTRL, true)]
+    #[case::unbound("y", Modifiers::CTRL | Modifiers::SHIFT, false)]
+    #[case::unbound("s", Modifiers::CTRL | Modifiers::SHIFT, false)]
+    #[case::unbound("x", Modifiers::CTRL, false)]
+    #[case::repeated_export("c", Modifiers::CTRL, true)]
+    fn ignores_modified_repeated_and_unbound_keys(
+        #[case] character: &str,
+        #[case] modifiers: Modifiers,
+        #[case] repeat: bool,
+    ) {
+        assert_none!(parse(&key_press(character, modifiers, repeat), exports()));
     }
 
     #[rstest]
@@ -281,16 +192,15 @@ mod tests {
     #[case(key::Named::Backspace, Message::DeleteSelected)]
     #[case(key::Named::Escape, Message::SelectEdit(None))]
     #[case(key::Named::Enter, Message::ApplyCrop)]
-    fn acts_on_the_selection_only_with_uncaptured_keys(
+    fn acts_on_the_selection_with_unmodified_keys(
         #[case] named: key::Named,
         #[case] expected: Message,
     ) {
         let key = press(Key::Named(named), Modifiers::empty(), false);
-        assert_some_eq!(parse(&key, event::Status::Ignored, exports()), expected);
-        assert_none!(parse(&key, event::Status::Captured, exports()));
+        assert_some_eq!(parse(&key, exports()), expected);
 
         let modified = press(Key::Named(named), Modifiers::CTRL, false);
-        assert_none!(parse(&modified, event::Status::Ignored, exports()));
+        assert_none!(parse(&modified, exports()));
     }
 
     #[rstest]
@@ -305,24 +215,8 @@ mod tests {
     ) {
         let exports = ExportBindings::parse("Alt+1", "ctrl+alt+x", "Super+S");
         assert_eq!(
-            parse(
-                &key_press(character, modifiers, false),
-                event::Status::Ignored,
-                exports,
-            ),
+            parse(&key_press(character, modifiers, false), exports,),
             expected.map(Message::Export),
         );
-    }
-
-    #[test]
-    fn exports_ignore_captured_and_repeated_presses() {
-        let copy = |repeat| key_press("c", Modifiers::CTRL, repeat);
-
-        assert_some_eq!(
-            parse(&copy(false), event::Status::Ignored, exports()),
-            Message::Export(ExportAction::Copy),
-        );
-        assert_none!(parse(&copy(false), event::Status::Captured, exports()));
-        assert_none!(parse(&copy(true), event::Status::Ignored, exports()));
     }
 }

@@ -3,7 +3,7 @@ mod layout;
 mod requirements;
 
 pub use format::ShmFormat;
-pub use layout::{ShmLayout, Stride};
+pub use layout::ShmLayout;
 pub use requirements::ShmRequirements;
 
 use crate::{Error, state::State, wayland::pixels};
@@ -78,35 +78,23 @@ impl ShmBuffer {
         image: &CapturedImage,
         queue_handle: &QueueHandle<State>,
     ) -> Result<Self, Error> {
-        let stride = Stride::packed(image.size().width())?;
-        let size = image.size();
-
-        let layout = ShmLayout::new(
-            WEnum::Value(Format::Argb8888),
-            size.width().get(),
-            size.height().get(),
-            stride.bytes(),
-        )?;
-
-        let byte_len = layout.rgba_len();
-
-        if image.rgba().len() != byte_len {
-            return Err(Error::InvalidShmLayout);
-        }
+        let (width, height) = image.size().into();
+        let stride = width.checked_mul(4).ok_or(Error::InvalidShmLayout)?;
+        let layout = ShmLayout::new(WEnum::Value(Format::Argb8888), width, height, stride)?;
 
         let mut buffer = Self::from_layout(shm, advertised_formats, layout, queue_handle)?;
 
         let mut bytes = Vec::new();
-        bytes.try_reserve_exact(byte_len)?;
+        bytes.try_reserve_exact(image.rgba().len())?;
         bytes.extend_from_slice(image.rgba());
 
         for pixel in bytes.as_chunks_mut::<4>().0 {
             let [red, green, blue, alpha] = *pixel;
 
             *pixel = [
-                premultiply(blue, alpha)?,
-                premultiply(green, alpha)?,
-                premultiply(red, alpha)?,
+                premultiply(blue, alpha),
+                premultiply(green, alpha),
+                premultiply(red, alpha),
                 alpha,
             ];
         }
@@ -128,14 +116,13 @@ impl ShmBuffer {
             return Err(Error::UnsupportedShmFormat(WEnum::Value(format)));
         }
 
-        let width = shm_dimensions(layout.width().get())?;
-        let height = shm_dimensions(layout.height().get())?;
-        let stride = shm_dimensions(layout.stride().bytes())?;
+        let (width, height) = layout.size().try_into()?;
+        let stride = i32::try_from(layout.stride()).map_err(|_| Error::InvalidShmLayout)?;
 
         let fd =
             memfd_create(c"tvert-screenshot", MemfdFlags::CLOEXEC).map_err(std::io::Error::from)?;
         let file = File::from(fd);
-        file.set_len(layout.file_len())?;
+        file.set_len(u64::from(layout.pool_size().unsigned_abs()))?;
 
         let pool = shm.create_pool(file.as_fd(), layout.pool_size(), queue_handle, ());
         let buffer = pool.create_buffer(0, width, height, stride, format, queue_handle, ());
@@ -156,18 +143,10 @@ impl Drop for ShmBuffer {
     }
 }
 
-fn shm_dimensions(value: u32) -> Result<i32, Error> {
-    i32::try_from(value).map_err(|_| Error::InvalidShmLayout)
+fn premultiply(channel: u8, alpha: u8) -> u8 {
+    let product = u16::from(channel).saturating_mul(u16::from(alpha));
+    u8::try_from(product.saturating_add(127) / 255).unwrap_or(u8::MAX)
 }
 
-fn premultiply(channel: u8, alpha: u8) -> Result<u8, Error> {
-    let value = u32::from(channel)
-        .checked_mul(u32::from(alpha))
-        .and_then(|value| value.checked_add(127))
-        .and_then(|value| value.checked_div(255))
-        .ok_or(Error::InvalidShmLayout)?;
-
-    u8::try_from(value).map_err(|_| Error::InvalidShmLayout)
-}
-
+delegate_noop!(State: ignore WlBuffer);
 delegate_noop!(State: ignore WlShmPool);

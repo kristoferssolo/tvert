@@ -19,6 +19,71 @@ pub enum Navigation {
     Manual { scale: f32, center: Point },
 }
 
+/// Which part of the image to show, and where
+#[derive(Debug, Clone, Copy)]
+pub struct View {
+    pub image_size: Size,
+    /// The shown part of the image in captured-image coordinates, or `None`
+    /// for all of it. Fitting, positions, and the reachable view center stay
+    /// within it. Callers hide what lies outside [`Viewport::visible`].
+    pub area: Option<Rectangle>,
+    pub padding: Padding,
+    pub navigation: Navigation,
+}
+
+impl View {
+    /// Places the image in `canvas`, given in window coordinates.
+    ///
+    /// Returns `None` if the padding leaves no room for the image.
+    pub fn viewport(self, canvas: Rectangle) -> Option<Viewport> {
+        let view = Rectangle::with_size(canvas.size()).shrink(self.padding);
+        let area = self
+            .area
+            .unwrap_or_else(|| Rectangle::with_size(self.image_size));
+        let fit = (view.width / area.width).min(view.height / area.height);
+        if fit <= 0.0 {
+            return None;
+        }
+        let (scale, center) = match self.navigation {
+            Navigation::Fit => (fit, area.center()),
+            Navigation::Manual { scale, center } => (scale, center),
+        };
+        let placement = Rectangle::new(
+            Point::new(
+                (-center.x).mul_add(scale, view.center_x()),
+                (-center.y).mul_add(scale, view.center_y()),
+            ),
+            Size::new(
+                self.image_size.width * scale,
+                self.image_size.height * scale,
+            ),
+        );
+
+        Some(Viewport {
+            bounds: Rectangle::new(
+                Point::new(
+                    snap(
+                        canvas.x + placement.x,
+                        placement.width / self.image_size.width,
+                    ) - canvas.x,
+                    snap(
+                        canvas.y + placement.y,
+                        placement.height / self.image_size.height,
+                    ) - canvas.y,
+                ),
+                placement.size(),
+            ),
+            image_size: self.image_size,
+            area,
+            canvas,
+            view,
+            fit,
+            scale,
+            center,
+        })
+    }
+}
+
 /// Maps between captured-image pixels and canvas coordinates for one
 /// navigation and canvas size
 #[derive(Debug, Clone, Copy)]
@@ -27,7 +92,7 @@ pub struct Viewport {
     pub bounds: Rectangle,
     image_size: Size,
     /// The shown part of the image in captured-image coordinates
-    area: Rectangle,
+    pub area: Rectangle,
     canvas: Rectangle,
     view: Rectangle,
     fit: f32,
@@ -38,79 +103,13 @@ pub struct Viewport {
 impl Viewport {
     /// Fits the whole image in `canvas`
     pub fn new(image_size: Size, canvas: Rectangle) -> Option<Self> {
-        Self::navigated(image_size, None, canvas, Padding::ZERO, Navigation::Fit)
-    }
-
-    /// Places the image in `canvas`, given in window coordinates, as `navigation` requests.
-    ///
-    /// `area` limits the shown part of the image, in captured-image
-    /// coordinates; `None` shows all of it. Fitting, positions, and the
-    /// reachable view center stay within that area. Callers hide what lies
-    /// outside [`Self::visible`].
-    ///
-    /// Returns `None` for empty or non-finite sizes and placements.
-    pub fn navigated(
-        image_size: Size,
-        area: Option<Rectangle>,
-        canvas: Rectangle,
-        padding: Padding,
-        navigation: Navigation,
-    ) -> Option<Self> {
-        let view = Rectangle::with_size(canvas.size()).shrink(padding);
-        let area = area.unwrap_or_else(|| Rectangle::with_size(image_size));
-        if ![
-            image_size.width,
-            image_size.height,
-            area.width,
-            area.height,
-            canvas.width,
-            canvas.height,
-        ]
-        .into_iter()
-        .all(is_positive)
-            || !area.x.is_finite()
-            || !area.y.is_finite()
-        {
-            return None;
-        }
-
-        let fit = (canvas.width / area.width).min(canvas.height / area.height);
-        let (scale, center) = match navigation {
-            Navigation::Fit => (fit, area.center()),
-            Navigation::Manual { scale, center } => (scale, center),
-        };
-        let placement = place(image_size, view, scale, center);
-        let usable = [fit, scale, placement.width, placement.height]
-            .into_iter()
-            .all(is_positive)
-            && placement.x.is_finite()
-            && placement.y.is_finite();
-
-        if !usable {
-            return None;
-        }
-
-        Some(Self {
-            bounds: Rectangle::new(
-                Point::new(
-                    snap(canvas.x + placement.x, placement.width / image_size.width) - canvas.x,
-                    snap(canvas.y + placement.y, placement.height / image_size.height) - canvas.y,
-                ),
-                placement.size(),
-            ),
+        View {
             image_size,
-            area,
-            canvas,
-            view,
-            fit,
-            scale,
-            center,
-        })
-    }
-
-    /// The shown part of the image in captured-image coordinates
-    pub const fn area(self) -> Rectangle {
-        self.area
+            area: None,
+            padding: Padding::ZERO,
+            navigation: Navigation::Fit,
+        }
+        .viewport(canvas)
     }
 
     /// The shown part of the image in canvas coordinates
@@ -235,7 +234,7 @@ pub fn rectangle_between(start: Point, end: Point) -> Option<Rectangle> {
     let width = start.x.max(end.x) - left;
     let height = start.y.max(end.y) - top;
 
-    (width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0)
+    (width > 0.0 && height > 0.0)
         .then(|| Rectangle::new(Point::new(left, top), Size::new(width, height)))
 }
 
@@ -253,53 +252,53 @@ pub const fn translate_rectangle(rectangle: Rectangle, offset: Vector) -> Rectan
     }
 }
 
-fn place(image_size: Size, view: Rectangle, scale: f32, center: Point) -> Rectangle {
-    Rectangle::new(
-        Point::new(
-            (-center.x).mul_add(scale, view.center_x()),
-            (-center.y).mul_add(scale, view.center_y()),
-        ),
-        Size::new(image_size.width * scale, image_size.height * scale),
-    )
-}
-
 fn snap(origin: f32, scale: f32) -> f32 {
     (origin / scale).trunc() * scale
-}
-
-fn is_positive(value: f32) -> bool {
-    value.is_finite() && value > 0.0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use claims::{assert_none, assert_some, assert_some_eq};
+    use rstest::rstest;
 
     const IMAGE: Size = Size::new(200.0, 100.0);
     const CANVAS: Rectangle = Rectangle::new(Point::ORIGIN, Size::new(400.0, 400.0));
     /// Fits at four canvas pixels per image pixel, shown at (0, 100)–(400, 300)
     const AREA: Rectangle = Rectangle::new(Point::new(50.0, 25.0), Size::new(100.0, 50.0));
 
-    fn viewport(navigation: Navigation) -> Viewport {
-        assert_some!(Viewport::navigated(
-            IMAGE,
-            Some(AREA),
-            CANVAS,
-            Padding::ZERO,
-            navigation
-        ))
+    const fn view(navigation: Navigation) -> View {
+        View {
+            image_size: IMAGE,
+            area: Some(AREA),
+            padding: Padding::ZERO,
+            navigation,
+        }
     }
 
-    #[test]
-    fn fits_the_shown_area_instead_of_the_image() {
-        let viewport = viewport(Navigation::Fit);
+    fn viewport(navigation: Navigation) -> Viewport {
+        assert_some!(view(navigation).viewport(CANVAS))
+    }
 
-        assert_eq!(
-            viewport.visible(),
-            Rectangle::new(Point::new(0.0, 100.0), Size::new(400.0, 200.0))
-        );
-        assert_eq!(viewport.canvas_length(1.0), 4.0);
+    #[rstest]
+    #[case::whole_canvas(
+        Padding::ZERO,
+        Rectangle::new(Point::new(0.0, 100.0), Size::new(400.0, 200.0))
+    )]
+    #[case::below_padding(
+        Padding::ZERO.top(300.0),
+        Rectangle::new(Point::new(100.0, 300.0), Size::new(200.0, 100.0))
+    )]
+    fn fits_the_shown_area_inside_the_padding(
+        #[case] padding: Padding,
+        #[case] expected: Rectangle,
+    ) {
+        let view = View {
+            padding,
+            ..view(Navigation::Fit)
+        };
+
+        assert_eq!(assert_some!(view.viewport(CANVAS)).visible(), expected);
     }
 
     #[test]

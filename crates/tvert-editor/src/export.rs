@@ -1,4 +1,3 @@
-use iced::advanced::graphics::core::keyboard;
 use strum::VariantArray;
 
 use crate::{Error, KeyBinding, editor::shortcuts};
@@ -41,12 +40,12 @@ impl ExportBindings {
         }
     }
 
-    /// Returns the action bound to a nonrepeated key press.
-    pub(crate) fn action(self, event: &keyboard::Event) -> Option<ExportAction> {
+    /// Returns the action bound to a key press
+    pub(crate) fn action(self, pressed: KeyBinding) -> Option<ExportAction> {
         ExportAction::VARIANTS
             .iter()
             .copied()
-            .find(|&action| self.get(action).matches(event))
+            .find(|&action| self.get(action) == pressed)
     }
 
     pub(crate) fn validate(self) -> Result<(), Error> {

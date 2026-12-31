@@ -1,4 +1,4 @@
-use iced::keyboard::{self, Key, Modifiers, key};
+use iced::keyboard::{self, Key, Modifiers};
 use std::{fmt::Display, str::FromStr};
 use strum::{Display, EnumString, VariantArray};
 
@@ -10,8 +10,8 @@ use strum::{Display, EnumString, VariantArray};
 /// Named keys and punctuation are not supported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct KeyBinding {
-    key: char,
-    modifiers: Modifiers,
+    pub(crate) key: char,
+    pub(crate) modifiers: Modifiers,
 }
 
 /// An invalid keybinding string
@@ -48,12 +48,10 @@ impl Modifier {
 }
 
 impl KeyBinding {
-    /// Matches a nonrepeated logical key press, ignoring character case.
+    /// Returns the binding for a nonrepeated letter or digit press.
     ///
-    /// Extra or missing modifiers prevent a match. The caller must discard
-    /// captured events before calling this method.
-    #[must_use]
-    pub fn matches(self, event: &keyboard::Event) -> bool {
+    /// The caller must discard captured events before calling this.
+    pub(crate) fn pressed(event: &keyboard::Event) -> Option<Self> {
         let keyboard::Event::KeyPressed {
             key: Key::Character(key),
             modifiers,
@@ -61,24 +59,12 @@ impl KeyBinding {
             ..
         } = event
         else {
-            return false;
+            return None;
         };
-        *modifiers == self.modifiers && character(key) == Some(self.key)
-    }
-
-    /// A key press this binding matches, for asking which other shortcuts
-    /// would handle the same press
-    pub(crate) fn press(self) -> keyboard::Event {
-        let key = Key::Character(self.key.to_string().into());
-        keyboard::Event::KeyPressed {
-            key: key.clone(),
-            modified_key: key,
-            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-            location: keyboard::Location::Standard,
-            modifiers: self.modifiers,
-            text: None,
-            repeat: false,
-        }
+        Some(Self {
+            key: character(key)?,
+            modifiers: *modifiers,
+        })
     }
 }
 
@@ -134,7 +120,7 @@ fn character(value: &str) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use claims::{assert_err, assert_ok};
+    use claims::{assert_err, assert_ok, assert_some_eq};
     use iced::keyboard::{Location, key};
     use rstest::rstest;
 
@@ -169,7 +155,10 @@ mod tests {
         let binding = assert_ok!(source.parse::<KeyBinding>());
         assert_eq!(binding.to_string(), label);
         assert_eq!(assert_ok!(label.parse::<KeyBinding>()), binding);
-        assert!(binding.matches(&press(Key::Character(key.into()), modifiers, false)));
+        assert_some_eq!(
+            KeyBinding::pressed(&press(Key::Character(key.into()), modifiers, false)),
+            binding
+        );
     }
 
     #[rstest]
@@ -206,7 +195,7 @@ mod tests {
             },
         ];
         for event in events {
-            assert!(!binding.matches(&event), "{event:?}");
+            assert_ne!(KeyBinding::pressed(&event), Some(binding), "{event:?}");
         }
     }
 }

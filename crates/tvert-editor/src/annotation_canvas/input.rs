@@ -1,4 +1,5 @@
 use crate::{
+    KeyBinding,
     annotation::AnnotationDraft,
     annotation_canvas::{
         AnnotationCanvas, Gesture, GestureState, draw,
@@ -93,7 +94,11 @@ impl AnnotationCanvas<'_> {
     }
 
     fn handle_cancel(&self, state: &mut GestureState, event: &Event) -> Option<Action<Message>> {
-        let captured = shortcuts::history(event).is_some()
+        let pressed = match event {
+            Event::Keyboard(event) => KeyBinding::pressed(event),
+            _ => None,
+        };
+        let captured = pressed.and_then(shortcuts::history).is_some()
             || matches!(
                 event,
                 Event::Mouse(MouseEvent::ButtonPressed(Button::Right))
@@ -102,7 +107,7 @@ impl AnnotationCanvas<'_> {
                         ..
                     })
             );
-        let forwarded = shortcuts::tool(event).is_some()
+        let forwarded = pressed.and_then(shortcuts::tool).is_some()
             || matches!(event, Event::Window(WindowEvent::Unfocused));
 
         if !(captured || forwarded) {

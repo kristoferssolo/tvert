@@ -34,13 +34,13 @@ pub struct View {
 impl View {
     /// Places the image in `canvas`, given in window coordinates.
     ///
-    /// Returns `None` for an empty canvas.
+    /// Returns `None` if the padding leaves no room for the image.
     pub fn viewport(self, canvas: Rectangle) -> Option<Viewport> {
         let view = Rectangle::with_size(canvas.size()).shrink(self.padding);
         let area = self
             .area
             .unwrap_or_else(|| Rectangle::with_size(self.image_size));
-        let fit = (canvas.width / area.width).min(canvas.height / area.height);
+        let fit = (view.width / area.width).min(view.height / area.height);
         if fit <= 0.0 {
             return None;
         }
@@ -260,31 +260,45 @@ fn snap(origin: f32, scale: f32) -> f32 {
 mod tests {
     use super::*;
     use claims::{assert_none, assert_some, assert_some_eq};
+    use rstest::rstest;
 
     const IMAGE: Size = Size::new(200.0, 100.0);
     const CANVAS: Rectangle = Rectangle::new(Point::ORIGIN, Size::new(400.0, 400.0));
     /// Fits at four canvas pixels per image pixel, shown at (0, 100)–(400, 300)
     const AREA: Rectangle = Rectangle::new(Point::new(50.0, 25.0), Size::new(100.0, 50.0));
 
-    fn viewport(navigation: Navigation) -> Viewport {
-        let view = View {
+    const fn view(navigation: Navigation) -> View {
+        View {
             image_size: IMAGE,
             area: Some(AREA),
             padding: Padding::ZERO,
             navigation,
-        };
-        assert_some!(view.viewport(CANVAS))
+        }
     }
 
-    #[test]
-    fn fits_the_shown_area_instead_of_the_image() {
-        let viewport = viewport(Navigation::Fit);
+    fn viewport(navigation: Navigation) -> Viewport {
+        assert_some!(view(navigation).viewport(CANVAS))
+    }
 
-        assert_eq!(
-            viewport.visible(),
-            Rectangle::new(Point::new(0.0, 100.0), Size::new(400.0, 200.0))
-        );
-        assert_eq!(viewport.canvas_length(1.0), 4.0);
+    #[rstest]
+    #[case::whole_canvas(
+        Padding::ZERO,
+        Rectangle::new(Point::new(0.0, 100.0), Size::new(400.0, 200.0))
+    )]
+    #[case::below_padding(
+        Padding::ZERO.top(300.0),
+        Rectangle::new(Point::new(100.0, 300.0), Size::new(200.0, 100.0))
+    )]
+    fn fits_the_shown_area_inside_the_padding(
+        #[case] padding: Padding,
+        #[case] expected: Rectangle,
+    ) {
+        let view = View {
+            padding,
+            ..view(Navigation::Fit)
+        };
+
+        assert_eq!(assert_some!(view.viewport(CANVAS)).visible(), expected);
     }
 
     #[test]

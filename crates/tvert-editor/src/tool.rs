@@ -25,10 +25,6 @@ impl Tool {
     pub(crate) fn figure(self, points: Vec<Point>) -> Option<Box<dyn Figure>> {
         let (&start, &end) = (points.first()?, points.last()?);
 
-        if !points.iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
-            return None;
-        }
-
         if points.iter().all(|point| *point == start) {
             return None;
         }
@@ -70,13 +66,10 @@ mod tests {
         assert_none!(Tool::Highlighter.figure(vec![start, end]));
     }
 
-    #[rstest]
-    #[case(Point::ORIGIN, Point::ORIGIN)]
-    #[case(Point::new(f32::NAN, 10.0), Point::new(20.0, 20.0))]
-    #[case(Point::new(10.0, 10.0), Point::new(f32::INFINITY, 20.0))]
-    fn rejects_unusable_endpoints(#[case] start: Point, #[case] end: Point) {
+    #[test]
+    fn rejects_a_drag_without_extent() {
         for &tool in <Tool as VariantArray>::VARIANTS {
-            assert_none!(tool.figure(vec![start, end]));
+            assert_none!(tool.figure(vec![Point::ORIGIN; 2]));
         }
     }
 }

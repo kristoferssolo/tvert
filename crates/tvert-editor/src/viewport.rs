@@ -48,7 +48,7 @@ impl Viewport {
     /// reachable view center stay within that area. Callers hide what lies
     /// outside [`Self::visible`].
     ///
-    /// Returns `None` for empty or non-finite sizes and placements.
+    /// Returns `None` for an empty canvas.
     pub fn navigated(
         image_size: Size,
         area: Option<Rectangle>,
@@ -58,37 +58,21 @@ impl Viewport {
     ) -> Option<Self> {
         let view = Rectangle::with_size(canvas.size()).shrink(padding);
         let area = area.unwrap_or_else(|| Rectangle::with_size(image_size));
-        if ![
-            image_size.width,
-            image_size.height,
-            area.width,
-            area.height,
-            canvas.width,
-            canvas.height,
-        ]
-        .into_iter()
-        .all(is_positive)
-            || !area.x.is_finite()
-            || !area.y.is_finite()
-        {
+        let fit = (canvas.width / area.width).min(canvas.height / area.height);
+        if fit <= 0.0 {
             return None;
         }
-
-        let fit = (canvas.width / area.width).min(canvas.height / area.height);
         let (scale, center) = match navigation {
             Navigation::Fit => (fit, area.center()),
             Navigation::Manual { scale, center } => (scale, center),
         };
-        let placement = place(image_size, view, scale, center);
-        let usable = [fit, scale, placement.width, placement.height]
-            .into_iter()
-            .all(is_positive)
-            && placement.x.is_finite()
-            && placement.y.is_finite();
-
-        if !usable {
-            return None;
-        }
+        let placement = Rectangle::new(
+            Point::new(
+                (-center.x).mul_add(scale, view.center_x()),
+                (-center.y).mul_add(scale, view.center_y()),
+            ),
+            Size::new(image_size.width * scale, image_size.height * scale),
+        );
 
         Some(Self {
             bounds: Rectangle::new(
@@ -235,7 +219,7 @@ pub fn rectangle_between(start: Point, end: Point) -> Option<Rectangle> {
     let width = start.x.max(end.x) - left;
     let height = start.y.max(end.y) - top;
 
-    (width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0)
+    (width > 0.0 && height > 0.0)
         .then(|| Rectangle::new(Point::new(left, top), Size::new(width, height)))
 }
 
@@ -253,22 +237,8 @@ pub const fn translate_rectangle(rectangle: Rectangle, offset: Vector) -> Rectan
     }
 }
 
-fn place(image_size: Size, view: Rectangle, scale: f32, center: Point) -> Rectangle {
-    Rectangle::new(
-        Point::new(
-            (-center.x).mul_add(scale, view.center_x()),
-            (-center.y).mul_add(scale, view.center_y()),
-        ),
-        Size::new(image_size.width * scale, image_size.height * scale),
-    )
-}
-
 fn snap(origin: f32, scale: f32) -> f32 {
     (origin / scale).trunc() * scale
-}
-
-fn is_positive(value: f32) -> bool {
-    value.is_finite() && value > 0.0
 }
 
 #[cfg(test)]

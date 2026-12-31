@@ -65,12 +65,14 @@ impl Editor {
             self.navigation = Navigation::Fit;
         }
         self.mode = mode;
+        self.cache.clear();
     }
 
     /// Selects an existing edit, ignoring indices outside the current edits
     pub(super) fn select_edit(&mut self, index: Option<usize>) {
         if let Mode::Select(selected) = &mut self.mode {
             *selected = index.filter(|&index| index < self.document.edits().len());
+            self.cache.clear();
         }
     }
 

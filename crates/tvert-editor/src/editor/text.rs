@@ -84,7 +84,6 @@ impl Editor {
                 Edit::Annotation(annotation),
             ))
         });
-        self.cache.clear();
     }
 
     /// The in-place editor over a preview of `size`, positioned and scaled to

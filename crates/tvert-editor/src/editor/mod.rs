@@ -95,12 +95,11 @@ impl Editor {
         }
         match message {
             Message::AddEdit(draft) => {
-                let Ok(edit) = Edit::try_from(draft) else {
-                    return Task::none();
-                };
-                self.update_document(|document| {
-                    document.record(Change::Insert(document.edits().len(), edit))
-                });
+                if let Ok(edit) = Edit::try_from(draft) {
+                    self.update_document(|document| {
+                        document.record(Change::Insert(document.edits().len(), edit))
+                    });
+                }
             }
             Message::SelectTool(tool) => self.select_tool(tool),
             Message::SelectionMode => self.enter_selection_mode(),
@@ -120,34 +119,13 @@ impl Editor {
             Message::ResetCrop => self.reset_crop(),
             Message::Move(message) => self.update_move(message),
             Message::Text(message) => return self.update_text(message),
-            Message::Navigate(navigation) => {
-                self.navigation = navigation;
-                return Task::none();
-            }
-            Message::SelectStrokeColor(stroke_color) => {
-                self.select_stroke_color(stroke_color);
-                return Task::none();
-            }
-            Message::Size(message) => {
-                self.update_size(message);
-                return Task::none();
-            }
-            Message::ToggleColorPalette => {
-                self.toggle_color_palette();
-                return Task::none();
-            }
-            Message::CloseColorPalette => {
-                self.close_color_palette();
-                return Task::none();
-            }
-            Message::SelectStrokeSelection(selection) => {
-                self.select_stroke_selection(selection);
-                return Task::none();
-            }
-            Message::EditColorHex(value) => {
-                self.edit_color_hex(value);
-                return Task::none();
-            }
+            Message::Navigate(navigation) => self.navigation = navigation,
+            Message::SelectStrokeColor(color) => self.select_stroke_color(color),
+            Message::Size(message) => self.update_size(message),
+            Message::ToggleColorPalette => self.toggle_color_palette(),
+            Message::CloseColorPalette => self.close_color_palette(),
+            Message::SelectStrokeSelection(selection) => self.select_stroke_selection(selection),
+            Message::EditColorHex(value) => self.edit_color_hex(value),
             Message::Undo => {
                 self.update_document(Document::undo);
             }
@@ -156,7 +134,6 @@ impl Editor {
             }
             Message::Export(action) => return self.export(action),
         }
-        self.cache.clear();
         Task::none()
     }
 
@@ -203,6 +180,7 @@ impl Editor {
         match operation(&mut self.document) {
             Ok(()) => {
                 self.error = None;
+                self.cache.clear();
                 if self.document.edits().len() != count {
                     self.select_edit(None);
                 }

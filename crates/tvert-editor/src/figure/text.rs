@@ -129,14 +129,17 @@ mod tests {
         let inside = Point::new(12.0, 30.0);
         let below = Point::new(12.0, 60.0);
 
-        assert!(hit::fill(&text.path(viewport(1.0)), inside));
-        assert!(!hit::fill(&text.path(viewport(1.0)), below));
+        let is_hit = |figure: &dyn Figure, scale, point| {
+            hit::fill(
+                assert_some!(hit::extent(&figure.path(viewport(scale)))),
+                point,
+            )
+        };
+        assert!(is_hit(&text, 1.0, inside));
+        assert!(!is_hit(&text, 1.0, below));
 
         let moved = text.translated(Vector::new(0.0, 30.0));
-        assert!(hit::fill(&moved.path(viewport(1.0)), below));
-        assert!(hit::fill(
-            &moved.path(viewport(2.0)),
-            Point::new(24.0, 120.0)
-        ));
+        assert!(is_hit(moved.as_ref(), 1.0, below));
+        assert!(is_hit(moved.as_ref(), 2.0, Point::new(24.0, 120.0)));
     }
 }

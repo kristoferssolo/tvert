@@ -9,10 +9,7 @@ use crate::{
 };
 use iced::{
     Color, Point, Size, Theme,
-    widget::{
-        Action,
-        canvas::{Frame, Path},
-    },
+    widget::{Action, canvas::Frame},
 };
 
 /// Opacity of the shade over pixels outside the crop while cropping
@@ -99,12 +96,7 @@ impl AnnotationCanvas<'_> {
         };
         let bounds = viewport.canvas_rectangle(crop.bounds());
         guide::fill_outside(frame, bounds, Color::BLACK.scale_alpha(CROP_SHADE));
-        guide::dashed(
-            frame,
-            &Path::rectangle(bounds.position(), bounds.size()),
-            Color::BLACK,
-            Color::WHITE,
-        );
+        guide::dashed(frame, bounds, Color::BLACK, Color::WHITE);
     }
 }
 

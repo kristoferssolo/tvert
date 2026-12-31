@@ -4,10 +4,7 @@ use crate::{
     guide, hit,
     viewport::{Viewport, rectangle_between, translate_rectangle},
 };
-use iced::{
-    Color, Point, Rectangle, Size, Vector,
-    widget::canvas::{Frame, Path},
-};
+use iced::{Color, Point, Rectangle, Size, Vector, widget::canvas::Frame};
 use num_traits::ToPrimitive;
 use std::ops::Range;
 use tvert_image::PixelSize;
@@ -24,12 +21,17 @@ impl EffectRegion {
     }
 
     pub fn draw_selection(&self, frame: &mut Frame, viewport: Viewport) {
-        guide::dashed(frame, &self.outline(viewport), Color::BLACK, Color::WHITE);
+        guide::dashed(
+            frame,
+            self.canvas_bounds(viewport),
+            Color::BLACK,
+            Color::WHITE,
+        );
     }
 
     /// Whether a canvas `point` falls within the region as displayed
     pub fn is_hit(&self, viewport: Viewport, point: Point) -> bool {
-        hit::fill(&self.outline(viewport), point)
+        hit::fill(self.canvas_bounds(viewport), point)
     }
 
     pub fn canvas_bounds(&self, viewport: Viewport) -> Rectangle {
@@ -48,11 +50,6 @@ impl EffectRegion {
             shift(offset.x, self.bounds.x, self.bounds.width, size.width),
             shift(offset.y, self.bounds.y, self.bounds.height, size.height),
         )
-    }
-
-    fn outline(&self, viewport: Viewport) -> Path {
-        let bounds = self.canvas_bounds(viewport);
-        Path::rectangle(bounds.position(), bounds.size())
     }
 }
 

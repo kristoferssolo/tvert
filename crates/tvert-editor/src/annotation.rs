@@ -71,7 +71,7 @@ impl Annotation {
     pub fn is_hit(&self, viewport: Viewport, point: Point) -> bool {
         let path = self.figure.path(viewport);
         if self.figure.filled() {
-            return hit::fill(&path, point);
+            return hit::extent(&path).is_some_and(|bounds| hit::fill(bounds, point));
         }
         hit::stroke(&path, point, self.canvas_width(viewport))
     }

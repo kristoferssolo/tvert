@@ -8,12 +8,13 @@ use iced::{
 const SELECTION_GAP: f32 = 4.0;
 
 /// Draws a dashed outline that stays visible over light and dark pixels
-pub fn dashed(frame: &mut Frame, path: &Path, base: Color, dash: Color) {
+pub fn dashed(frame: &mut Frame, bounds: Rectangle, base: Color, dash: Color) {
+    let path = Path::rectangle(bounds.position(), bounds.size());
     let stroke = Stroke::default().with_width(1.0);
 
-    frame.stroke(path, stroke.with_color(base));
+    frame.stroke(&path, stroke.with_color(base));
     frame.stroke(
-        path,
+        &path,
         Stroke {
             line_dash: LineDash {
                 segments: &[6.0, 6.0],
@@ -55,7 +56,5 @@ pub fn fill_outside(frame: &mut Frame, inner: Rectangle, color: Color) {
 /// Outlines the canvas `bounds` of a selected edit in theme colors
 pub fn selection(frame: &mut Frame, bounds: Rectangle, palette: Palette) {
     let bounds = bounds.expand(SELECTION_GAP);
-    let path = Path::rectangle(bounds.position(), bounds.size());
-
-    dashed(frame, &path, palette.background, palette.text);
+    dashed(frame, bounds, palette.background, palette.text);
 }

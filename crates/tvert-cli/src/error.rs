@@ -107,7 +107,6 @@ pub struct DeserializeError {
     source_code: Arc<NamedSource<String>>,
     #[label("{}", .cause.message())]
     span: Option<SourceSpan>,
-    #[source]
     cause: toml::de::Error,
 }
 

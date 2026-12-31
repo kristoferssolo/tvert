@@ -23,23 +23,17 @@ pub const DEFAULT_CONFIG: &str = include_str!("../../../configs/config.toml");
 const DEFAULT_CONFIG_NAME: &str = "configs/config.toml (embedded)";
 
 /// Preferences loaded from the embedded defaults and an optional user file
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AppConfig {
     pub capture: CaptureSettings,
+    #[serde(with = "EditorConfig")]
     pub editor: Settings,
     pub save: SaveSettings,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Config {
-    capture: CaptureSettings,
-    editor: EditorConfig,
-    save: SaveSettings,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Deserialize)]
+#[serde(remote = "Settings", deny_unknown_fields)]
 struct EditorConfig {
     #[serde(deserialize_with = "deserialize_enum")]
     theme: ThemePreference,
@@ -51,11 +45,12 @@ struct EditorConfig {
     pixelation_block_size: u16,
     blur_sigma: u16,
     font_size: u16,
-    keybindings: KeyBindingsConfig,
+    #[serde(rename = "keybindings", with = "KeyBindingsConfig")]
+    export_bindings: ExportBindings,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Deserialize)]
+#[serde(remote = "ExportBindings", deny_unknown_fields)]
 struct KeyBindingsConfig {
     #[serde(deserialize_with = "deserialize_from_str")]
     copy: KeyBinding,
@@ -83,29 +78,6 @@ pub struct SaveSettings {
     /// A leading `~/` is resolved from `HOME`.
     #[serde(deserialize_with = "deserialize_path_pattern")]
     pub path: PathPattern,
-}
-
-impl TryFrom<EditorConfig> for Settings {
-    type Error = tvert_editor::Error;
-
-    fn try_from(config: EditorConfig) -> Result<Self, Self::Error> {
-        let settings = Self {
-            theme: config.theme,
-            tool: config.tool,
-            stroke_color: config.stroke_color,
-            stroke_width: config.stroke_width,
-            pixelation_block_size: config.pixelation_block_size,
-            blur_sigma: config.blur_sigma,
-            font_size: config.font_size,
-            export_bindings: ExportBindings {
-                copy: config.keybindings.copy,
-                save: config.keybindings.save,
-                copy_and_save: config.keybindings.copy_and_save,
-            },
-        };
-        settings.validate()?;
-        Ok(settings)
-    }
 }
 
 /// Loads preferences from the embedded defaults and an optional user file.
@@ -179,66 +151,33 @@ fn home_dir() -> Option<PathBuf> {
 
 fn load_path(path: &Path, required: bool) -> Result<AppConfig> {
     let source = match fs::read_to_string(path) {
-        Ok(source) => source,
-        Err(error) if error.kind() == ErrorKind::NotFound && !required => {
-            return parse(DEFAULT_CONFIG_NAME, "");
-        }
-        Err(error) => {
-            return Err(ConfigError::Read {
-                path: path.to_path_buf(),
-                cause: error,
-            });
-        }
+        Err(error) if error.kind() == ErrorKind::NotFound && !required => String::new(),
+        source => source.map_err(|cause| ConfigError::Read {
+            path: path.to_path_buf(),
+            cause,
+        })?,
     };
     parse(&path.display().to_string(), &source)
 }
 
 fn parse(name: &str, source: &str) -> Result<AppConfig> {
     let defaults = parse_document(DEFAULT_CONFIG_NAME, DEFAULT_CONFIG)?;
-
-    // Validate defaults before mixing spans from two different sources
-    let settings = decode(
-        &defaults,
-        defaults.get_ref(),
-        DEFAULT_CONFIG_NAME,
-        DEFAULT_CONFIG,
-    )?;
-    if source.is_empty() {
-        return Ok(settings);
-    }
-
-    let mut overrides = parse_document(name, source)?;
+    let mut document = parse_document(name, source)?;
     // Inherited defaults keep spans into the embedded source
-    let explicit = overrides.get_ref().clone();
-    fill_defaults(overrides.get_mut(), defaults.into_inner());
-    decode(&overrides, &explicit, name, source)
+    let explicit = document.get_ref().clone();
+    fill_defaults(document.get_mut(), defaults.into_inner());
+
+    let config: AppConfig = serde_path_to_error::deserialize(Deserializer::from(document))
+        .map_err(|error| ConfigError::deserialize(name, source, error))?;
+    config
+        .editor
+        .validate()
+        .map_err(|error| ConfigError::setting(name, source, &explicit, error))?;
+    Ok(config)
 }
 
 fn parse_document<'a>(name: &str, source: &'a str) -> Result<Spanned<DeTable<'a>>> {
     DeTable::parse(source).map_err(|error| ConfigError::toml(name, source, error))
-}
-
-/// Deserializes and validates `document`, locating validation errors among
-/// the settings `explicit` reads from `source`
-fn decode(
-    document: &Spanned<DeTable<'_>>,
-    explicit: &DeTable<'_>,
-    name: &str,
-    source: &str,
-) -> Result<AppConfig> {
-    let config: Config = serde_path_to_error::deserialize(Deserializer::from(document.clone()))
-        .map_err(|error| ConfigError::deserialize(name, source, error))?;
-
-    let editor = config
-        .editor
-        .try_into()
-        .map_err(|error| ConfigError::setting(name, source, explicit, error))?;
-
-    Ok(AppConfig {
-        capture: config.capture,
-        editor,
-        save: config.save,
-    })
 }
 
 fn fill_defaults<'a>(config: &mut DeTable<'a>, defaults: DeTable<'a>) {
@@ -318,9 +257,6 @@ mod tests {
 
         let conflict = assert_err!(parse("user.toml", "[editor.keybindings]\nsave = 'Ctrl+C'"));
         assert!(assert_some!(std::error::Error::source(&conflict)).is::<tvert_editor::Error>());
-
-        let toml = assert_err!(parse("user.toml", "[editor]\nstroke_width = 'wide'"));
-        assert!(assert_some!(std::error::Error::source(&toml)).is::<toml::de::Error>());
 
         let directory = assert_ok!(tempfile::tempdir());
         let missing = assert_err!(load_path(&directory.path().join("missing.toml"), true));

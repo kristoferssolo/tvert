@@ -64,15 +64,11 @@ fn create_unique(path: PathBuf) -> Result<(PathBuf, File), Error> {
     });
 
     for candidate in iter::once(path.clone()).chain(numbered) {
-        match File::create_new(&candidate) {
+        match create_new(&candidate) {
             Ok(file) => return Ok((candidate, file)),
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(source) => {
-                return Err(Error::CreateDestination {
-                    path: candidate,
-                    source,
-                });
-            }
+            Err(Error::CreateDestination { source, .. })
+                if source.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
         }
     }
 

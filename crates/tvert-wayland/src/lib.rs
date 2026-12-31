@@ -1,5 +1,4 @@
 mod error;
-mod global;
 mod keyboard;
 mod output;
 mod region;

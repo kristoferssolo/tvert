@@ -1,6 +1,5 @@
 use crate::{
     Output, OutputId,
-    global::Global,
     wayland::{DesktopPosition, OutputState, OverlayState, ScreencopyState, SelectionState},
 };
 use std::collections::HashMap;
@@ -27,7 +26,6 @@ use wayland_protocols_wlr::{
 /// Protocol objects and metadata updated by this connection's event queue
 #[derive(Debug, Default)]
 pub struct State {
-    pub globals: Vec<Global>,
     pub bound_globals: HashMap<&'static str, u32>,
 
     pub output_states: HashMap<OutputId, OutputState>,

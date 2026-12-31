@@ -33,10 +33,6 @@ impl TryFrom<&AnnotationDraft> for Blur {
     type Error = InvalidAnnotation;
 
     fn try_from(draft: &AnnotationDraft) -> Result<Self, Self::Error> {
-        if draft.size == 0 {
-            return Err(InvalidAnnotation);
-        }
-
         Ok(Self {
             region: EffectRegion::try_from(draft)?,
             sigma: f32::from(draft.size),

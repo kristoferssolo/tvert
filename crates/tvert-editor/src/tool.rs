@@ -1,8 +1,5 @@
 use crate::{
-    figure::{
-        ArrowFigure, EllipseFigure, Figure, HighlighterFigure, LineFigure, PencilFigure,
-        RectangleFigure,
-    },
+    figure::{ArrowFigure, EllipseFigure, Figure, LineFigure, PencilFigure, RectangleFigure},
     viewport::rectangle_between,
 };
 use iced::Point;
@@ -42,12 +39,16 @@ impl Tool {
         }
 
         let figure: Box<dyn Figure> = match self {
-            Self::Rectangle => Box::new(RectangleFigure::from(rectangle_between(start, end)?)),
-            Self::Ellipse => Box::new(EllipseFigure::from(rectangle_between(start, end)?)),
+            Self::Rectangle => {
+                Box::new(RectangleFigure::new(rectangle_between(start, end)?, false))
+            }
+            Self::Ellipse => Box::new(EllipseFigure::new(rectangle_between(start, end)?)),
             Self::Line => Box::new(LineFigure::new(start, end)),
             Self::Arrow => Box::new(ArrowFigure::new(start, end)),
             Self::Pencil => Box::new(PencilFigure::new(points)),
-            Self::Highlighter => Box::new(HighlighterFigure::from(rectangle_between(start, end)?)),
+            Self::Highlighter => {
+                Box::new(RectangleFigure::new(rectangle_between(start, end)?, true))
+            }
             Self::Text | Self::Pixelate | Self::Blur => return None,
         };
 

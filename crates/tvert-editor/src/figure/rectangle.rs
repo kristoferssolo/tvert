@@ -2,28 +2,18 @@ use crate::{
     figure::Figure,
     viewport::{Viewport, translate_rectangle},
 };
-use iced::{Rectangle, widget::canvas::Path};
-use std::fmt::Debug;
+use iced::{Rectangle, Vector, widget::canvas::Path};
 
-/// A rectangular outline in captured-image pixel coordinates
+/// A rectangle in captured-image pixel coordinates
 #[derive(Debug)]
 pub struct RectangleFigure {
     bounds: Rectangle,
+    filled: bool,
 }
 
 impl RectangleFigure {
-    pub const fn new(bounds: Rectangle) -> Self {
-        Self { bounds }
-    }
-
-    pub const fn bounds(&self) -> Rectangle {
-        self.bounds
-    }
-}
-
-impl From<Rectangle> for RectangleFigure {
-    fn from(bounds: Rectangle) -> Self {
-        Self::new(bounds)
+    pub const fn new(bounds: Rectangle, filled: bool) -> Self {
+        Self { bounds, filled }
     }
 }
 
@@ -33,7 +23,14 @@ impl Figure for RectangleFigure {
         Path::rectangle(bounds.position(), bounds.size())
     }
 
-    fn translated(&self, offset: iced::Vector) -> Box<dyn Figure> {
-        Box::new(Self::new(translate_rectangle(self.bounds, offset)))
+    fn translated(&self, offset: Vector) -> Box<dyn Figure> {
+        Box::new(Self::new(
+            translate_rectangle(self.bounds, offset),
+            self.filled,
+        ))
+    }
+
+    fn filled(&self) -> bool {
+        self.filled
     }
 }

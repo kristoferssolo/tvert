@@ -6,8 +6,8 @@ pub use blur::Blur;
 pub use pixelation::Pixelation;
 pub use region::{EffectRegion, pixel_ranges};
 
-use crate::{Error, viewport::Viewport};
-use iced::{Vector, widget::canvas::Frame};
+use crate::Error;
+use iced::Vector;
 use std::fmt::Debug;
 use tvert_image::CapturedImage;
 
@@ -25,9 +25,4 @@ pub trait PixelEffect: Debug {
 
     /// Returns a copy whose region is moved by `offset` captured-image pixels
     fn translated(&self, offset: Vector) -> Box<dyn PixelEffect>;
-
-    /// Draws the temporary region outline without applying the effect
-    fn draw_selection(&self, frame: &mut Frame, viewport: Viewport) {
-        self.region().draw_selection(frame, viewport);
-    }
 }

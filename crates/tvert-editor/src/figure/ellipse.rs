@@ -6,7 +6,7 @@ use iced::{
     Radians, Rectangle, Vector,
     widget::canvas::{Path, path::arc::Elliptical},
 };
-use std::{f32::consts::TAU, fmt::Debug};
+use std::f32::consts::TAU;
 
 /// An elliptical outline in captured-image pixel coordinates
 #[derive(Debug)]
@@ -17,12 +17,6 @@ pub struct EllipseFigure {
 impl EllipseFigure {
     pub const fn new(bounds: Rectangle) -> Self {
         Self { bounds }
-    }
-}
-
-impl From<Rectangle> for EllipseFigure {
-    fn from(bounds: Rectangle) -> Self {
-        Self::new(bounds)
     }
 }
 

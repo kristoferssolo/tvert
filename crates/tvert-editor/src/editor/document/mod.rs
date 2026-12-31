@@ -156,7 +156,7 @@ mod tests {
     use crate::{
         annotation::AnnotationDraft,
         pixel_effect::{EffectRegion, PixelEffect},
-        render::render_image,
+        render::image_from_handle,
         tool::Tool,
         viewport::Viewport,
     };
@@ -183,7 +183,7 @@ mod tests {
     }
 
     fn pixels(handle: &Handle) -> Vec<u8> {
-        assert_ok!(render_image(handle, &[])).into_rgba()
+        assert_ok!(image_from_handle(handle)).into_rgba()
     }
 
     fn bounds(document: &Document) -> Vec<Rectangle> {

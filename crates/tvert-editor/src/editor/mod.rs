@@ -21,7 +21,7 @@ use crate::{
     },
     export::ExportAction,
     mode::Mode,
-    render::render_image,
+    render::image_from_handle,
     size::Sizes,
     tool::Tool,
     viewport::Navigation,
@@ -162,7 +162,7 @@ impl Editor {
 
     /// Returns the committed image at full resolution, cropped for export.
     fn render_image(&self) -> Result<CapturedImage, Error> {
-        let image = render_image(self.document.preview(), &[])?;
+        let image = image_from_handle(self.document.preview())?;
         match self.document.crop() {
             Some(crop) => crop.apply(&image),
             None => Ok(image),

@@ -2,13 +2,11 @@ use crate::editor::Message;
 use iced::{
     Element, Event, Renderer, Theme,
     advanced::{
-        Layout, Widget,
-        graphics::core::keyboard,
-        widget::{Operation, Tree},
+        Layout, Widget, graphics::core::keyboard, text::Renderer as TextRenderer, widget::Tree,
     },
     widget::{
         TextInput,
-        text_input::{self, Status, Style},
+        text_input::{self, State, Status, Style},
     },
 };
 
@@ -32,16 +30,6 @@ struct KeyboardOwner<'a> {
     input: Element<'a, Message>,
 }
 
-impl KeyboardOwner<'_> {
-    fn is_focused(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer) -> bool {
-        let mut probe = FocusProbe::default();
-        self.input
-            .as_widget_mut()
-            .operate(tree, layout, renderer, &mut probe);
-        probe.focused
-    }
-}
-
 impl Widget<Message, Theme, Renderer> for KeyboardOwner<'_> {
     fn size(&self) -> iced::Size<iced::Length> {
         self.input.as_widget().size()
@@ -49,7 +37,7 @@ impl Widget<Message, Theme, Renderer> for KeyboardOwner<'_> {
 
     fn layout(
         &mut self,
-        tree: &mut iced::advanced::widget::Tree,
+        tree: &mut Tree,
         renderer: &Renderer,
         limits: &iced::advanced::layout::Limits,
     ) -> iced::advanced::layout::Node {
@@ -58,11 +46,11 @@ impl Widget<Message, Theme, Renderer> for KeyboardOwner<'_> {
 
     fn draw(
         &self,
-        tree: &iced::advanced::widget::Tree,
+        tree: &Tree,
         renderer: &mut Renderer,
         theme: &Theme,
         style: &iced::advanced::renderer::Style,
-        layout: iced::advanced::Layout<'_>,
+        layout: Layout<'_>,
         cursor: iced::advanced::mouse::Cursor,
         viewport: &iced::Rectangle,
     ) {
@@ -81,8 +69,8 @@ impl Widget<Message, Theme, Renderer> for KeyboardOwner<'_> {
 
     fn operate(
         &mut self,
-        tree: &mut iced::advanced::widget::Tree,
-        layout: iced::advanced::Layout<'_>,
+        tree: &mut Tree,
+        layout: Layout<'_>,
         renderer: &Renderer,
         operation: &mut dyn iced::advanced::widget::Operation,
     ) {
@@ -93,9 +81,9 @@ impl Widget<Message, Theme, Renderer> for KeyboardOwner<'_> {
 
     fn update(
         &mut self,
-        tree: &mut iced::advanced::widget::Tree,
+        tree: &mut Tree,
         event: &iced::Event,
-        layout: iced::advanced::Layout<'_>,
+        layout: Layout<'_>,
         cursor: iced::advanced::mouse::Cursor,
         renderer: &Renderer,
         clipboard: &mut dyn iced::advanced::Clipboard,
@@ -107,7 +95,10 @@ impl Widget<Message, Theme, Renderer> for KeyboardOwner<'_> {
         );
 
         if matches!(event, Event::Keyboard(keyboard::Event::KeyPressed { .. }))
-            && self.is_focused(tree, layout, renderer)
+            && tree
+                .state
+                .downcast_ref::<State<<Renderer as TextRenderer>::Paragraph>>()
+                .is_focused()
         {
             shell.capture_event();
         }
@@ -115,8 +106,8 @@ impl Widget<Message, Theme, Renderer> for KeyboardOwner<'_> {
 
     fn mouse_interaction(
         &self,
-        tree: &iced::advanced::widget::Tree,
-        layout: iced::advanced::Layout<'_>,
+        tree: &Tree,
+        layout: Layout<'_>,
         cursor: iced::advanced::mouse::Cursor,
         viewport: &iced::Rectangle,
         renderer: &Renderer,
@@ -124,26 +115,6 @@ impl Widget<Message, Theme, Renderer> for KeyboardOwner<'_> {
         self.input
             .as_widget()
             .mouse_interaction(tree, layout, cursor, viewport, renderer)
-    }
-}
-
-#[derive(Debug, Default)]
-struct FocusProbe {
-    focused: bool,
-}
-
-impl Operation for FocusProbe {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<()>)) {
-        operate(self);
-    }
-
-    fn focusable(
-        &mut self,
-        _id: Option<&iced::widget::Id>,
-        _bounds: iced::Rectangle,
-        state: &mut dyn iced::advanced::widget::operation::Focusable,
-    ) {
-        self.focused |= state.is_focused();
     }
 }
 

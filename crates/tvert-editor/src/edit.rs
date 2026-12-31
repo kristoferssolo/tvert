@@ -26,7 +26,7 @@ impl Edit {
     pub fn draw_draft(&self, frame: &mut Frame, viewport: Viewport) {
         match self {
             Self::Annotation(annotation) => annotation.draw(frame, viewport),
-            Self::PixelEffect(effect) => effect.draw_selection(frame, viewport),
+            Self::PixelEffect(effect) => effect.region().draw_selection(frame, viewport),
         }
     }
 

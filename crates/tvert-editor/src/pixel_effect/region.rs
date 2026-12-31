@@ -99,14 +99,6 @@ impl TryFrom<&AnnotationDraft> for EffectRegion {
             .zip(draft.points.last())
             .ok_or(InvalidAnnotation)?;
 
-        if !draft
-            .points
-            .iter()
-            .all(|p| p.x.is_finite() && p.y.is_finite())
-        {
-            return Err(InvalidAnnotation);
-        }
-
         Ok(Self {
             bounds: rectangle_between(start, end).ok_or(InvalidAnnotation)?,
         })

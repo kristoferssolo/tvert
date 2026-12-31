@@ -38,8 +38,10 @@ pub struct Desktop {
 /// if the layout covers no pixels.
 pub fn compose(mut screens: Vec<Screen>) -> Result<Desktop, Error> {
     screens.sort_by(|left, right| {
-        left.densities()
-            .cmp(&right.densities())
+        let ((left_x, left_y), (right_x, right_y)) = (left.densities(), right.densities());
+        left_x
+            .compare(right_x)
+            .then_with(|| left_y.compare(right_y))
             .then_with(|| right.name.cmp(&left.name))
     });
     let densest = screens.last().ok_or(Error::NoOutputs)?;
@@ -99,12 +101,9 @@ impl Desktop {
 
     /// Paints only the pixels covering `bounds`, skipping outputs outside it
     pub fn crop(&self, bounds: RegionBounds) -> Result<CapturedImage, Error> {
-        let columns = self
-            .x
-            .covering(bounds.left()..bounds.right(), self.size.width())?;
-        let rows = self
-            .y
-            .covering(bounds.top()..bounds.bottom(), self.size.height())?;
+        let x = self.x.positions(bounds.left()..bounds.right())?;
+        let y = self.y.positions(bounds.top()..bounds.bottom())?;
+        let (columns, rows) = self.size.covering(&x, &y).map_err(Error::Crop)?;
         if columns.is_empty() || rows.is_empty() {
             return Err(Error::Crop(ImageError::InvalidCropBounds));
         }
@@ -183,27 +182,13 @@ struct Density {
     logical: NonZeroU32,
 }
 
-impl Ord for Density {
-    fn cmp(&self, other: &Self) -> Ordering {
-        let left = u64::from(self.pixels.get()).saturating_mul(u64::from(other.logical.get()));
-        let right = u64::from(other.pixels.get()).saturating_mul(u64::from(self.logical.get()));
-        left.cmp(&right)
+impl Density {
+    fn compare(self, other: Self) -> Ordering {
+        let scaled =
+            |a: NonZeroU32, b: NonZeroU32| u64::from(a.get()).saturating_mul(b.get().into());
+        scaled(self.pixels, other.logical).cmp(&scaled(other.pixels, self.logical))
     }
 }
-
-impl PartialOrd for Density {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl PartialEq for Density {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-impl Eq for Density {}
 
 /// Maps one logical desktop axis onto image pixels
 #[derive(Debug)]
@@ -244,14 +229,8 @@ impl Axis {
             .ok_or(Error::DesktopTooLarge)
     }
 
-    fn covering(&self, span: Range<f64>, limit: NonZeroU32) -> Result<Range<usize>, Error> {
-        let start = self.position(span.start)? - 1.0;
-        let end = self.position(span.end)?;
-        let start = first_edge(limit.get(), |edge| edge > start);
-        let end = first_edge(limit.get(), |edge| edge >= end);
-        let index = |edge| usize::try_from(edge).map_err(|_| Error::DesktopTooLarge);
-
-        Ok(index(start)?..index(end)?)
+    fn positions(&self, span: Range<f64>) -> Result<Range<f64>, Error> {
+        Ok(self.position(span.start)?..self.position(span.end)?)
     }
 
     fn position(&self, coordinate: f64) -> Result<f64, Error> {
@@ -261,19 +240,6 @@ impl Axis {
 
         Ok((coordinate - f64::from(origin)) * pixels / logical)
     }
-}
-
-fn first_edge(limit: u32, reached: impl Fn(f64) -> bool) -> u32 {
-    let (mut low, mut high) = (0, limit);
-    while low < high {
-        let middle = low.midpoint(high);
-        if reached(f64::from(middle)) {
-            high = middle;
-        } else {
-            low = middle.saturating_add(1);
-        }
-    }
-    low
 }
 
 #[cfg(test)]

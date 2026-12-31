@@ -5,7 +5,6 @@ use crate::{
     viewport::{Viewport, rectangle_between, translate_rectangle},
 };
 use iced::{Color, Point, Rectangle, Size, Vector, widget::canvas::Frame};
-use num_traits::ToPrimitive;
 use std::ops::Range;
 use tvert_image::PixelSize;
 
@@ -69,24 +68,12 @@ pub fn pixel_ranges(
     bounds: Rectangle,
     size: PixelSize,
 ) -> Result<(Range<usize>, Range<usize>), Error> {
-    let (width, height) = size.into();
-    let left = pixel_edge(f64::from(bounds.x).floor(), width)?;
-    let top = pixel_edge(f64::from(bounds.y).floor(), height)?;
-    let right = pixel_edge(
-        (f64::from(bounds.x) + f64::from(bounds.width)).ceil(),
-        width,
-    )?;
-    let bottom = pixel_edge(
-        (f64::from(bounds.y) + f64::from(bounds.height)).ceil(),
-        height,
-    )?;
-
-    Ok((left..right, top..bottom))
-}
-
-fn pixel_edge(value: f64, extent: u32) -> Result<usize, Error> {
-    value
-        .clamp(0.0, f64::from(extent))
-        .to_usize()
-        .ok_or(Error::InvalidViewport)
+    let edges = |start: f32, length: f32| {
+        let start = f64::from(start);
+        start..start + f64::from(length)
+    };
+    Ok(size.covering(
+        &edges(bounds.x, bounds.width),
+        &edges(bounds.y, bounds.height),
+    )?)
 }

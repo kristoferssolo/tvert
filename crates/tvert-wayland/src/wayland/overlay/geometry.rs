@@ -20,8 +20,7 @@ impl PixelRect {
         transform: ImageTransform,
     ) -> Result<Option<Self>, Error> {
         let [left, top, right, bottom] = buffer_edges(rectangle, surface, pixels, transform);
-        let x = pixel_range(left, right, pixels.width().get())?;
-        let y = pixel_range(top, bottom, pixels.height().get())?;
+        let (x, y) = pixels.covering(&(left..right), &(top..bottom))?;
 
         if x.is_empty() || y.is_empty() {
             return Ok(None);
@@ -57,38 +56,6 @@ pub fn buffer_edges(
     let height = f64::from(pixels.height().get());
 
     [left * width, top * height, right * width, bottom * height]
-}
-
-fn pixel_range(start: f64, end: f64, limit: u32) -> Result<Range<usize>, Error> {
-    let upper_start = ceiling_edge(start, limit);
-    let lower_start = if f64::from(upper_start) > start {
-        upper_start.saturating_sub(1)
-    } else {
-        upper_start
-    };
-
-    let start = usize::try_from(lower_start).map_err(|_| Error::InvalidShmLayout)?;
-    let end = usize::try_from(ceiling_edge(end, limit)).map_err(|_| Error::InvalidShmLayout)?;
-
-    Ok(start..end)
-}
-
-// Find ceil(edge), clipped to the buffer extent, without a float-to-integer cast
-fn ceiling_edge(edge: f64, limit: u32) -> u32 {
-    let mut low = 0;
-    let mut high = limit;
-
-    while low < high {
-        let middle = low.midpoint(high);
-
-        if f64::from(middle) < edge {
-            low = middle.saturating_add(1);
-        } else {
-            high = middle;
-        }
-    }
-
-    low
 }
 
 #[cfg(test)]

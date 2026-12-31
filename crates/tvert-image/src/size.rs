@@ -1,5 +1,6 @@
 use crate::{Error, ImageTransform};
-use std::{fmt::Display, num::NonZeroU32};
+use num_traits::ToPrimitive;
+use std::{fmt::Display, num::NonZeroU32, ops::Range};
 
 /// Nonzero dimensions measured in pixels.
 ///
@@ -62,6 +63,22 @@ impl PixelSize {
         width.checked_mul(4).ok_or(Error::SizeOverflow)
     }
 
+    /// Covers fractional pixel edges with whole pixels, clipped to this size.
+    ///
+    /// Each range must run from low to high. Ranges outside the image are empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::SizeOverflow`] if an edge is NaN or cannot be represented.
+    pub fn covering(
+        self,
+        x: &Range<f64>,
+        y: &Range<f64>,
+    ) -> Result<(Range<usize>, Range<usize>), Error> {
+        let (width, height) = self.into();
+        Ok((covering(x, width)?, covering(y, height)?))
+    }
+
     /// Validates the storage length of a tightly packed RGBA8 buffer.
     ///
     /// This checks layout only, regardless of how alpha is represented.
@@ -78,6 +95,17 @@ impl PixelSize {
         }
         Ok(())
     }
+}
+
+/// Covers `edges` with whole pixels, clipped to `0..extent`
+fn covering(edges: &Range<f64>, extent: u32) -> Result<Range<usize>, Error> {
+    let edge = |value: f64| {
+        value
+            .clamp(0.0, f64::from(extent))
+            .to_usize()
+            .ok_or(Error::SizeOverflow)
+    };
+    Ok(edge(edges.start.floor())?..edge(edges.end.ceil())?)
 }
 
 impl TryFrom<(u32, u32)> for PixelSize {

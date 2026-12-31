@@ -1,5 +1,3 @@
-use std::fmt::Display;
-
 /// A finite position relative to an overlay surface's top-left corner.
 ///
 /// Coordinates retain fractional precision and may lie outside the surface.
@@ -25,12 +23,6 @@ impl SurfacePosition {
 
     pub const fn y(self) -> f64 {
         self.y
-    }
-}
-
-impl Display for SurfacePosition {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}, {}", self.x, self.y)
     }
 }
 

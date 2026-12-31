@@ -23,9 +23,7 @@ pub fn selection(
         return Ok(None);
     };
 
-    let image = image
-        .crop(bounds.x().clone(), bounds.y().clone())?
-        .transformed(transform)?;
+    let image = image.crop(bounds.x, bounds.y)?.transformed(transform)?;
 
     Ok(Some(image))
 }

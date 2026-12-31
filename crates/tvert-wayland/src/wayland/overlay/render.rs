@@ -105,22 +105,8 @@ impl Outline {
         }
     }
 
-    fn contains(&self, x: f64, y: f64) -> bool {
-        if !self.covers(x, y) {
-            return false;
-        }
-
-        x < self.left + self.stroke_x
-            || x >= self.right - self.stroke_x
-            || y < self.top + self.stroke_y
-            || y >= self.bottom - self.stroke_y
-    }
-
+    /// Returns the dash color of a covered point, or `None` inside the border
     fn color(&self, x: f64, y: f64) -> Option<[u8; 4]> {
-        if !self.contains(x, y) {
-            return None;
-        }
-
         let width = (self.right - self.left) / self.scale_x;
         let height = (self.bottom - self.top) / self.scale_y;
         let distance = if y < self.top + self.stroke_y {
@@ -129,8 +115,10 @@ impl Outline {
             width + (y - self.top) / self.scale_y
         } else if y >= self.bottom - self.stroke_y {
             width + height + (self.right - x) / self.scale_x
-        } else {
+        } else if x < self.left + self.stroke_x {
             2.0f64.mul_add(width, height) + (self.bottom - y) / self.scale_y
+        } else {
+            return None;
         };
 
         Some(if distance.rem_euclid(2.0 * DASH_LENGTH) < DASH_LENGTH {

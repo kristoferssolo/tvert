@@ -41,7 +41,7 @@ impl State {
         self.selection = SelectionState::Idle;
     }
 
-    fn focused_output(&self) -> Option<OutputId> {
+    pub fn focused_output(&self) -> Option<OutputId> {
         let surface = self.pointer_surface.as_ref()?;
         self.overlays
             .iter()

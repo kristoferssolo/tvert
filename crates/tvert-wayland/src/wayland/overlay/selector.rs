@@ -148,11 +148,7 @@ impl Wayland {
             let Some((size, area)) = self.state.overlay_area(output_id) else {
                 continue;
             };
-            let hovered = self
-                .state
-                .pointer_surface
-                .as_ref()
-                .is_some_and(|surface| overlay.is_surface(surface));
+            let hovered = self.state.focused_output() == Some(output_id);
             let rectangle = target.rectangle(self.state.selection, size, area, hovered);
             let next = (size, rectangle);
             if screen.displayed == Some(next) || overlay.frame_callback.is_some() {

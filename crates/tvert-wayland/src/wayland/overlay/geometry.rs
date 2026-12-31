@@ -8,19 +8,11 @@ use tvert_image::{ImageTransform, PixelSize};
 /// Nonempty pixel ranges in the captured buffer, with exclusive upper bounds
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PixelRect {
-    x: Range<usize>,
-    y: Range<usize>,
+    pub x: Range<usize>,
+    pub y: Range<usize>,
 }
 
 impl PixelRect {
-    pub const fn x(&self) -> &Range<usize> {
-        &self.x
-    }
-
-    pub const fn y(&self) -> &Range<usize> {
-        &self.y
-    }
-
     pub fn from_surface(
         rectangle: SurfaceRect,
         surface: SurfaceSize,

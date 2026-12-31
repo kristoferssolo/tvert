@@ -38,11 +38,9 @@ impl OverlayState {
 
     /// Cancels an interactive overlay
     pub const fn cancel(&mut self) {
-        if !self.is_interactive() {
-            return;
+        if self.is_interactive() {
+            self.status = OverlayStatus::Cancelled;
         }
-
-        self.status = OverlayStatus::Cancelled;
     }
 
     pub const fn is_interactive(&self) -> bool {

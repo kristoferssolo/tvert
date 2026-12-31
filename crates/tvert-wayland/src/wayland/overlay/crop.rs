@@ -34,15 +34,12 @@ mod tests {
     use crate::wayland::{output::buffer_to_surface, overlay::SurfacePosition};
     use claims::{assert_ok, assert_some};
     use rstest::rstest;
-    use std::num::NonZeroU32;
+
     use tvert_image::PixelSize;
     use wayland_client::protocol::wl_output::Transform;
 
     fn pixels(width: u32, height: u32) -> PixelSize {
-        PixelSize::new(
-            assert_some!(NonZeroU32::new(width)),
-            assert_some!(NonZeroU32::new(height)),
-        )
+        assert_ok!(PixelSize::try_from((width, height)))
     }
 
     // Frozen buffer:

@@ -251,10 +251,7 @@ mod tests {
     }
 
     fn image(width: u32, height: u32) -> CapturedImage {
-        let size = PixelSize::new(
-            assert_some!(NonZeroU32::new(width)),
-            assert_some!(NonZeroU32::new(height)),
-        );
+        let size = assert_ok!(PixelSize::try_from((width, height)));
         let len = assert_ok!(size.rgba_len());
         assert_ok!(CapturedImage::new(size, vec![0; len]))
     }

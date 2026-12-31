@@ -138,13 +138,10 @@ mod tests {
     use super::*;
     use crate::wayland::overlay::SurfacePosition;
     use claims::{assert_ok, assert_some};
-    use std::{iter::repeat_n, num::NonZeroU32};
+    use std::iter::repeat_n;
 
     fn pixels(width: u32, height: u32) -> PixelSize {
-        PixelSize::new(
-            assert_some!(NonZeroU32::new(width)),
-            assert_some!(NonZeroU32::new(height)),
-        )
+        assert_ok!(PixelSize::try_from((width, height)))
     }
 
     fn surface(width: u32, height: u32) -> SurfaceSize {

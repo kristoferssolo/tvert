@@ -64,15 +64,12 @@ mod tests {
     use crate::wayland::{output::buffer_to_surface, overlay::SurfacePosition};
     use claims::{assert_ok, assert_some};
     use rstest::rstest;
-    use std::num::NonZeroU32;
+
     use wayland_client::protocol::wl_output::Transform;
 
     fn bounds(start: (f64, f64), end: (f64, f64), transform: Transform) -> PixelRect {
         let surface = assert_ok!(SurfaceSize::try_from((80, 40)));
-        let pixels = PixelSize::new(
-            assert_some!(NonZeroU32::new(160)),
-            assert_some!(NonZeroU32::new(80)),
-        );
+        let pixels = assert_ok!(PixelSize::try_from((160, 80)));
         let rectangle = assert_some!(SurfaceRect::from_position(
             assert_some!(SurfacePosition::new(start.0, start.1)),
             assert_some!(SurfacePosition::new(end.0, end.1)),

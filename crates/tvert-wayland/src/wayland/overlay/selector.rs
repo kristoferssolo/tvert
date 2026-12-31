@@ -94,7 +94,7 @@ impl Wayland {
     ) -> Result<Option<Selected>, Error> {
         let mut screens = self.prepare_selection(target)?;
         loop {
-            if matches!(target, SelectionTarget::Screen) {
+            if !matches!(target, SelectionTarget::Region(_)) {
                 self.validate_frozen_outputs(screens.iter().map(|screen| &screen.frozen))?;
             }
             for screen in &screens {

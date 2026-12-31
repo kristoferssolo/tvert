@@ -1,8 +1,4 @@
-use crate::{
-    OutputId,
-    state::State,
-    wayland::{OutputState, output::OutputData},
-};
+use crate::{OutputId, state::State, wayland::OutputState};
 use std::{collections::HashMap, ops::RangeInclusive};
 use tracing::{trace, warn};
 use wayland_client::{
@@ -66,7 +62,7 @@ impl State {
             return;
         }
 
-        let proxy = registry.bind(global.name, 4, qh, OutputData { id });
+        let proxy = registry.bind(global.name, 4, qh, id);
         self.output_states.insert(id, OutputState::new(proxy));
     }
 
@@ -85,9 +81,7 @@ impl State {
             xdg_output.destroy();
         }
 
-        if output.proxy.version() >= 3 {
-            output.proxy.release();
-        }
+        output.proxy.release();
     }
 
     fn remove_singleton(&mut self, name: u32) {

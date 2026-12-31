@@ -95,7 +95,7 @@ impl Wayland {
         let mut screens = self.prepare_selection(target)?;
         loop {
             if matches!(target, SelectionTarget::Screen) {
-                self.validate_frozen_ouputs(screens.iter().map(|screen| &screen.frozen))?;
+                self.validate_frozen_outputs(screens.iter().map(|screen| &screen.frozen))?;
             }
             for screen in &screens {
                 let Some(overlay) = self.state.overlays.get(&screen.frozen.output.id) else {

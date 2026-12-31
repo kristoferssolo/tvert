@@ -10,11 +10,6 @@ use wayland_protocols::xdg::xdg_output::zv1::client::zxdg_output_v1::{
 };
 
 #[derive(Debug, Clone)]
-pub struct OutputData {
-    pub id: OutputId,
-}
-
-#[derive(Debug, Clone)]
 pub struct OutputState {
     pub proxy: WlOutput,
     pub xdg_output: Option<ZxdgOutputV1>,
@@ -107,23 +102,23 @@ impl State {
 
         for (&id, output) in &mut self.output_states {
             if output.xdg_output.is_none() {
-                let xdg_output = manager.get_xdg_output(&output.proxy, qh, OutputData { id });
+                let xdg_output = manager.get_xdg_output(&output.proxy, qh, id);
                 output.xdg_output = Some(xdg_output);
             }
         }
     }
 }
 
-impl Dispatch<WlOutput, OutputData> for State {
+impl Dispatch<WlOutput, OutputId> for State {
     fn event(
         state: &mut Self,
         _output: &WlOutput,
         event: <WlOutput as Proxy>::Event,
-        data: &OutputData,
+        id: &OutputId,
         _conn: &Connection,
         _qh: &wayland_client::QueueHandle<Self>,
     ) {
-        let Some(output) = state.output_states.get_mut(&data.id) else {
+        let Some(output) = state.output_states.get_mut(id) else {
             return;
         };
 
@@ -135,35 +130,21 @@ impl Dispatch<WlOutput, OutputData> for State {
                 output.scale = factor;
             }
             OutputEvent::Mode {
-                flags,
+                flags: WEnum::Value(flags),
                 width,
                 height,
                 ..
-            } => {
-                let WEnum::Value(flags) = flags else {
-                    return;
-                };
-
-                if !flags.contains(Mode::Current) {
-                    return;
+            } if flags.contains(Mode::Current) => {
+                if let (Ok(width), Ok(height)) = (u32::try_from(width), u32::try_from(height)) {
+                    output.size = Some(PhysicalSize { width, height });
                 }
-
-                let Ok(width) = u32::try_from(width) else {
-                    return;
-                };
-
-                let Ok(height) = u32::try_from(height) else {
-                    return;
-                };
-
-                output.size = Some(PhysicalSize { width, height });
             }
             OutputEvent::Geometry { transform, .. } => {
                 output.transform = transform;
             }
             OutputEvent::Done => {
-                if let Some(snapshot) = output.snapshot(data.id) {
-                    state.outputs.insert(data.id, snapshot);
+                if let Some(snapshot) = output.snapshot(*id) {
+                    state.outputs.insert(*id, snapshot);
                 }
             }
             _ => {}
@@ -171,16 +152,16 @@ impl Dispatch<WlOutput, OutputData> for State {
     }
 }
 
-impl Dispatch<ZxdgOutputV1, OutputData> for State {
+impl Dispatch<ZxdgOutputV1, OutputId> for State {
     fn event(
         state: &mut Self,
         _xdg_output: &ZxdgOutputV1,
         event: <ZxdgOutputV1 as Proxy>::Event,
-        data: &OutputData,
+        id: &OutputId,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
     ) {
-        let Some(output) = state.output_states.get_mut(&data.id) else {
+        let Some(output) = state.output_states.get_mut(id) else {
             return;
         };
 
@@ -190,8 +171,8 @@ impl Dispatch<ZxdgOutputV1, OutputData> for State {
                 output.logical_size = nonzero(width).zip(nonzero(height));
             }
             XdgOutputEvent::Done => {
-                if let Some(snapshot) = output.snapshot(data.id) {
-                    state.outputs.insert(data.id, snapshot);
+                if let Some(snapshot) = output.snapshot(*id) {
+                    state.outputs.insert(*id, snapshot);
                 }
             }
             _ => {}

@@ -53,7 +53,12 @@ impl AnnotationCanvas<'_> {
                     ),
                     Mode::Draw => {
                         let start = viewport.image_position(point)?;
-                        *state = Some(Gesture::Draw(self.new_draft(start)));
+                        *state = Some(Gesture::Draw(AnnotationDraft {
+                            tool: self.tool,
+                            size: self.size,
+                            stroke_color: self.stroke_color,
+                            points: vec![start],
+                        }));
                         Some(self.redraw())
                     }
                     Mode::Select(_) => Some(self.select_at(state, viewport, point)),
@@ -85,18 +90,6 @@ impl AnnotationCanvas<'_> {
     pub(super) fn redraw(&self) -> Action<Message> {
         self.cache.clear();
         Action::request_redraw().and_capture()
-    }
-
-    fn new_draft(&self, start: Point) -> AnnotationDraft {
-        AnnotationDraft::new(self.tool, self.size, self.stroke_color, start)
-    }
-
-    fn finish_draft(&self, draft: AnnotationDraft) -> Action<Message> {
-        self.cache.clear();
-        if draft.is_empty() {
-            return Action::request_redraw().and_capture();
-        }
-        Action::publish(Message::AddEdit(draft)).and_capture()
     }
 
     fn handle_cancel(&self, state: &mut GestureState, event: &Event) -> Option<Action<Message>> {
@@ -144,7 +137,8 @@ impl AnnotationCanvas<'_> {
                 {
                     draft.record(point);
                 }
-                Some(self.finish_draft(draft))
+                self.cache.clear();
+                Some(Action::publish(Message::AddEdit(draft)).and_capture())
             }
             (Gesture::Move(gesture), Button::Left) => Some(gesture.release(position, viewport)),
             (Gesture::Crop(draft), Button::Left) => {
@@ -322,14 +316,6 @@ mod tests {
     fn ignores_presses_in_the_letterbox() {
         let mut draft = None;
         assert_none!(dispatch(&mut draft, &PRESS, Some(Point::new(120.0, 90.0))));
-        assert_none!(draft);
-    }
-
-    #[test]
-    fn ignores_a_click_without_dragging() {
-        let mut draft = None;
-        begin(&mut draft);
-        assert_none!(dispatch(&mut draft, &RELEASE, Some(START)));
         assert_none!(draft);
     }
 

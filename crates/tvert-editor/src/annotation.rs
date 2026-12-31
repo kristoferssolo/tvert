@@ -30,15 +30,6 @@ pub struct Annotation {
 pub struct InvalidAnnotation;
 
 impl AnnotationDraft {
-    pub fn new(tool: Tool, size: u16, stroke_color: Color, start: Point) -> Self {
-        Self {
-            tool,
-            size,
-            stroke_color,
-            points: vec![start],
-        }
-    }
-
     /// Retains every pencil sample, or updates the endpoint of another tool
     pub fn record(&mut self, point: Point) {
         if self.points.last() == Some(&point) {
@@ -49,12 +40,6 @@ impl AnnotationDraft {
             [_, .., end] if self.tool != Tool::Pencil => *end = point,
             _ => self.points.push(point),
         }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.points
-            .first()
-            .is_none_or(|start| self.points.iter().all(|point| point == start))
     }
 }
 

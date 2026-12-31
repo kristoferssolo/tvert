@@ -29,12 +29,7 @@ impl Tool {
             return None;
         }
 
-        let empty = match self {
-            Self::Pencil => points.iter().all(|p| *p == start),
-            _ => start == end,
-        };
-
-        if empty {
+        if points.iter().all(|point| *point == start) {
             return None;
         }
 

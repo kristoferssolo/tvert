@@ -371,17 +371,17 @@ mod tests {
         assert_eq!(pixels(document.preview()), rendered);
     }
 
-    #[test]
-    fn invalid_changes_are_rejected_without_rendering() {
+    #[rstest]
+    #[case::insert(Change::Insert(3, effect(Tool::Blur, 2.0)))]
+    #[case::remove(Change::Remove(2))]
+    #[case::replace(Change::Replace(2, effect(Tool::Blur, 2.0)))]
+    fn invalid_changes_are_rejected_without_rendering(#[case] change: Change) {
         let mut document = retained_document();
         let preview = document.preview().id();
         let retained = bounds(&document);
         break_source(&mut document);
 
-        assert_matches!(
-            assert_err!(document.apply(Change::Remove(2))),
-            ApplyError::Rejected
-        );
+        assert_matches!(assert_err!(document.apply(change)), ApplyError::Rejected);
         assert_eq!(bounds(&document), retained);
         assert_eq!(document.preview().id(), preview);
     }

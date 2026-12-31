@@ -133,18 +133,6 @@ mod tests {
         ExportBindings::parse("Ctrl+C", "Ctrl+S", "Ctrl+Shift+C")
     }
 
-    #[rstest]
-    #[case("z", Modifiers::CTRL, Message::Undo)]
-    #[case("y", Modifiers::CTRL, Message::Redo)]
-    fn parses_history(
-        #[case] character: &str,
-        #[case] modifiers: Modifiers,
-        #[case] expected: Message,
-    ) {
-        let event = key_press(character, modifiers, false);
-        assert_some_eq!(parse(&event, exports()), expected);
-    }
-
     #[test]
     fn parses_the_key_shown_in_each_tooltip() {
         let bindings = Tool::VARIANTS
@@ -165,45 +153,38 @@ mod tests {
     }
 
     #[rstest]
+    #[case("z", Modifiers::CTRL, Message::Undo)]
+    #[case("y", Modifiers::CTRL, Message::Redo)]
     #[case("Z", Modifiers::CTRL | Modifiers::SHIFT, Message::Redo)]
     #[case("R", Modifiers::SHIFT, Message::SelectTool(Tool::Rectangle))]
-    fn ignores_character_case(
+    fn parses_shortcuts_in_either_case(
         #[case] character: &str,
         #[case] modifiers: Modifiers,
         #[case] expected: Message,
     ) {
-        assert_some_eq!(
-            parse(&key_press(character, modifiers, false), exports()),
-            expected,
-        );
-    }
-    #[rstest]
-    #[case(Modifiers::CTRL, false)]
-    #[case(Modifiers::ALT, false)]
-    #[case(Modifiers::LOGO, false)]
-    #[case(Modifiers::empty(), true)]
-    fn ignores_modified_and_repeated_tool_keys(#[case] modifiers: Modifiers, #[case] repeat: bool) {
-        let event = key_press("r", modifiers, repeat);
-        assert_none!(parse(&event, exports()));
-    }
-
-    #[rstest]
-    #[case(Modifiers::empty(), false)]
-    #[case(Modifiers::CTRL | Modifiers::ALT, false)]
-    #[case(Modifiers::CTRL | Modifiers::LOGO, false)]
-    #[case(Modifiers::CTRL, true)]
-    fn rejects_invalid_control_keys(#[case] modifiers: Modifiers, #[case] repeat: bool) {
-        let event = key_press("z", modifiers, repeat);
-        assert_none!(parse(&event, exports()));
-    }
-
-    #[rstest]
-    #[case("y", Modifiers::CTRL | Modifiers::SHIFT)]
-    #[case("s", Modifiers::CTRL | Modifiers::SHIFT)]
-    #[case("x", Modifiers::CTRL)]
-    fn ignores_unbound_keys(#[case] character: &str, #[case] modifiers: Modifiers) {
         let event = key_press(character, modifiers, false);
-        assert_none!(parse(&event, exports()));
+        assert_some_eq!(parse(&event, exports()), expected);
+    }
+
+    #[rstest]
+    #[case::modified_tool("r", Modifiers::CTRL, false)]
+    #[case::modified_tool("r", Modifiers::ALT, false)]
+    #[case::modified_tool("r", Modifiers::LOGO, false)]
+    #[case::repeated_tool("r", Modifiers::empty(), true)]
+    #[case::unmodified_history("z", Modifiers::empty(), false)]
+    #[case::extra_modifier("z", Modifiers::CTRL | Modifiers::ALT, false)]
+    #[case::extra_modifier("z", Modifiers::CTRL | Modifiers::LOGO, false)]
+    #[case::repeated_history("z", Modifiers::CTRL, true)]
+    #[case::unbound("y", Modifiers::CTRL | Modifiers::SHIFT, false)]
+    #[case::unbound("s", Modifiers::CTRL | Modifiers::SHIFT, false)]
+    #[case::unbound("x", Modifiers::CTRL, false)]
+    #[case::repeated_export("c", Modifiers::CTRL, true)]
+    fn ignores_modified_repeated_and_unbound_keys(
+        #[case] character: &str,
+        #[case] modifiers: Modifiers,
+        #[case] repeat: bool,
+    ) {
+        assert_none!(parse(&key_press(character, modifiers, repeat), exports()));
     }
 
     #[rstest]
@@ -237,16 +218,5 @@ mod tests {
             parse(&key_press(character, modifiers, false), exports,),
             expected.map(Message::Export),
         );
-    }
-
-    #[test]
-    fn exports_ignore_repeated_presses() {
-        let copy = |repeat| key_press("c", Modifiers::CTRL, repeat);
-
-        assert_some_eq!(
-            parse(&copy(false), exports()),
-            Message::Export(ExportAction::Copy),
-        );
-        assert_none!(parse(&copy(true), exports()));
     }
 }

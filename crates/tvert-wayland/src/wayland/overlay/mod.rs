@@ -1,4 +1,3 @@
-mod buffer;
 mod complted;
 mod crop;
 mod desktop;
@@ -13,7 +12,6 @@ mod sessions;
 mod size;
 mod state;
 
-pub use buffer::OverlayBuffer;
 pub use desktop::DesktopPosition;
 pub use position::SurfacePosition;
 pub use rectangle::SurfaceRect;

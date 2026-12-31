@@ -1,7 +1,10 @@
 use crate::{
     Error, LogicalRect, OutputId,
     state::State,
-    wayland::overlay::{OverlayBuffer, SuggestedSurfaceSize, size::SurfaceSize},
+    wayland::{
+        overlay::{SuggestedSurfaceSize, size::SurfaceSize},
+        shm::ShmBuffer,
+    },
 };
 use wayland_client::protocol::{wl_callback::WlCallback, wl_surface::WlSurface};
 use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
@@ -36,7 +39,7 @@ pub struct OverlayState {
     pub layer_surface: ZwlrLayerSurfaceV1,
     pub viewport: WpViewport,
     pub status: OverlayStatus,
-    pub buffer: Option<OverlayBuffer>,
+    pub buffer: Option<ShmBuffer>,
     pub frame_callback: Option<WlCallback>,
 }
 

@@ -4,7 +4,7 @@ use crate::{
     Error, OutputId, RegionSelection, Wayland,
     wayland::{
         overlay::{
-            OverlayBuffer, SuggestedSurfaceSize, SurfaceRect,
+            SuggestedSurfaceSize, SurfaceRect,
             complted::Selected,
             render,
             selector::SelectionTarget,
@@ -257,7 +257,7 @@ impl Wayland {
         overlay.surface.damage_buffer(0, 0, width, height);
         overlay.frame_callback = Some(overlay.surface.frame(&queue_handle, ()));
 
-        let previous = overlay.buffer.replace(OverlayBuffer::Submitted(buffer));
+        let previous = overlay.buffer.replace(buffer);
         overlay.surface.commit();
         drop(previous);
 

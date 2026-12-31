@@ -170,4 +170,5 @@ fn premultiply(channel: u8, alpha: u8) -> Result<u8, Error> {
     u8::try_from(value).map_err(|_| Error::InvalidShmLayout)
 }
 
+delegate_noop!(State: ignore WlBuffer);
 delegate_noop!(State: ignore WlShmPool);

@@ -1,6 +1,6 @@
 use crate::{
     annotation::{Annotation, AnnotationDraft, InvalidAnnotation},
-    pixel_effect::{Blur, PixelEffect, Pixelation},
+    pixel_effect::PixelEffect,
     tool::Tool,
     viewport::Viewport,
 };
@@ -10,7 +10,7 @@ use iced::{Point, Rectangle, Size, Vector, widget::canvas::Frame};
 #[derive(Debug)]
 pub enum Edit {
     Annotation(Annotation),
-    PixelEffect(Box<dyn PixelEffect>),
+    PixelEffect(PixelEffect),
 }
 
 impl Edit {
@@ -75,8 +75,7 @@ impl TryFrom<AnnotationDraft> for Edit {
 
     fn try_from(draft: AnnotationDraft) -> Result<Self, Self::Error> {
         match draft.tool {
-            Tool::Pixelate => Ok(Self::PixelEffect(Box::new(Pixelation::try_from(&draft)?))),
-            Tool::Blur => Ok(Self::PixelEffect(Box::new(Blur::try_from(&draft)?))),
+            Tool::Pixelate | Tool::Blur => Ok(Self::PixelEffect(PixelEffect::try_from(&draft)?)),
             _ => Ok(Self::Annotation(Annotation::try_from(draft)?)),
         }
     }

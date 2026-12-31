@@ -3,6 +3,7 @@ use crate::{
     editor::{Editor, Message},
     image_canvas::ImageCanvas,
     toolbar,
+    viewport::View,
 };
 use iced::{
     Color, Padding,
@@ -48,24 +49,22 @@ impl Editor {
     }
 
     fn image_preview(&self) -> Element<'_, Message> {
-        let padding = Padding::ZERO.top(toolbar::HEIGHT);
-        let visible = self.visible_area();
+        let view = View {
+            image_size: self.image_size,
+            area: self.visible_area(),
+            padding: Padding::ZERO.top(toolbar::HEIGHT),
+            navigation: self.navigation,
+        };
         let picture = canvas(ImageCanvas {
             preview: self.document.preview(),
-            image_size: self.image_size,
-            visible,
-            navigation: self.navigation,
-            padding,
+            view,
         })
         .width(Fill)
         .height(Fill);
 
         let annotations = canvas(AnnotationCanvas {
-            image_size: self.image_size,
-            visible,
+            view,
             crop: self.document.crop(),
-            navigation: self.navigation,
-            padding,
             tool: self.tool,
             mode: self.mode,
             size: self.selected_size(),
@@ -84,7 +83,7 @@ impl Editor {
             .clip(true);
 
         if self.text.is_some() {
-            preview = preview.push(responsive(move |size| self.typing_overlay(size, padding)));
+            preview = preview.push(responsive(move |size| self.typing_overlay(size, view)));
         }
 
         // Dismissing the palette must not start a drag on the image

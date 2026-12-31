@@ -1,9 +1,6 @@
-use crate::{
-    editor::Message,
-    viewport::{Navigation, Viewport},
-};
+use crate::{editor::Message, viewport::View};
 use iced::{
-    Padding, Rectangle, Renderer, Size, Theme,
+    Rectangle, Renderer, Theme,
     advanced::graphics::geometry::Frame,
     widget::{
         canvas::{Image, Program},
@@ -11,14 +8,10 @@ use iced::{
     },
 };
 
-/// Draws the committed image through the same [`Viewport`] as its overlays
+/// Draws the committed image through the same [`View`] as its overlays
 pub struct ImageCanvas<'a> {
     pub preview: &'a Handle,
-    pub image_size: Size,
-    /// The shown part of the image, or `None` for all of it
-    pub visible: Option<Rectangle>,
-    pub navigation: Navigation,
-    pub padding: Padding,
+    pub view: View,
 }
 
 impl Program<Message> for ImageCanvas<'_> {
@@ -28,16 +21,10 @@ impl Program<Message> for ImageCanvas<'_> {
         _state: &Self::State,
         renderer: &Renderer,
         _theme: &Theme,
-        bounds: iced::Rectangle,
+        bounds: Rectangle,
         _cursor: iced::advanced::mouse::Cursor,
     ) -> Vec<iced::widget::canvas::Geometry<Renderer>> {
-        let Some(viewport) = Viewport::navigated(
-            self.image_size,
-            self.visible,
-            bounds,
-            self.padding,
-            self.navigation,
-        ) else {
+        let Some(viewport) = self.view.viewport(bounds) else {
             return Vec::new();
         };
 

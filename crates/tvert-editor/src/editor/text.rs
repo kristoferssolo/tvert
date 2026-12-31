@@ -4,10 +4,10 @@ use crate::{
     editor::{Editor, Message, TextMessage, document::Change},
     figure::{FONT, LINE_HEIGHT, TextFigure, measure},
     size::SizeKind,
-    viewport::Viewport,
+    viewport::View,
 };
 use iced::{
-    Background, Border, Color, Element, Padding, Point, Rectangle, Size, Task, Theme,
+    Background, Border, Color, Element, Point, Rectangle, Size, Task, Theme,
     advanced::text::Wrapping,
     keyboard::{Key, key::Named},
     widget::{
@@ -81,14 +81,12 @@ impl Editor {
 
     /// The in-place editor over a preview of `size`, positioned and scaled to
     /// match how the committed text will be drawn
-    pub(super) fn typing_overlay(&self, size: Size, padding: Padding) -> Element<'_, Message> {
-        let Some((draft, viewport)) = self.text.as_ref().zip(Viewport::navigated(
-            self.image_size,
-            self.visible_area(),
-            Rectangle::with_size(size),
-            padding,
-            self.navigation,
-        )) else {
+    pub(super) fn typing_overlay(&self, size: Size, view: View) -> Element<'_, Message> {
+        let Some((draft, viewport)) = self
+            .text
+            .as_ref()
+            .zip(view.viewport(Rectangle::with_size(size)))
+        else {
             return space().into();
         };
         let font_size = viewport.canvas_length(f32::from(draft.size));

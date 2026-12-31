@@ -68,18 +68,17 @@ fn navigate(navigation: Navigation) -> Action<Message> {
 mod tests {
     use super::*;
     use crate::{
-        annotation::AnnotationDraft, annotation_canvas::AnnotationCanvas, mode::Mode, style::RED,
-        tool::Tool,
+        annotation::AnnotationDraft, annotation_canvas::AnnotationCanvas, style::RED, tool::Tool,
+        viewport::View,
     };
     use claims::{assert_none, assert_some, assert_some_eq};
     use iced::{
-        Event, Padding, Rectangle, Size,
+        Event, Rectangle, Size,
         mouse::{Button, Cursor, Event as MouseEvent},
         widget::canvas::Cache,
     };
     use std::assert_matches;
 
-    const IMAGE: Size = Size::new(200.0, 100.0);
     /// Fits the image at twice its size, at (20, 140)–(420, 340) on screen
     const BOUNDS: Rectangle = Rectangle::new(Point::new(20.0, 40.0), Size::new(400.0, 400.0));
 
@@ -90,19 +89,8 @@ mod tests {
         cursor: Point,
     ) -> Option<Message> {
         let cache = Cache::new();
-        let canvas = AnnotationCanvas {
-            image_size: IMAGE,
-            visible: None,
-            crop: None,
-            padding: Padding::ZERO,
-            navigation,
-            tool: Tool::Rectangle,
-            mode: Mode::Draw,
-            size: 4,
-            stroke_color: RED,
-            edits: &[],
-            cache: &cache,
-        };
+        let mut canvas = AnnotationCanvas::for_test(&cache);
+        canvas.view.navigation = navigation;
         canvas
             .handle_event(
                 state,
@@ -115,13 +103,9 @@ mod tests {
     }
 
     fn viewport(navigation: Navigation) -> Viewport {
-        assert_some!(Viewport::navigated(
-            IMAGE,
-            None,
-            BOUNDS,
-            Padding::ZERO,
-            navigation
-        ))
+        let cache = Cache::new();
+        let view = AnnotationCanvas::for_test(&cache).view;
+        assert_some!(View { navigation, ..view }.viewport(BOUNDS))
     }
 
     fn image_point(navigation: Navigation, cursor: Point) -> Point {

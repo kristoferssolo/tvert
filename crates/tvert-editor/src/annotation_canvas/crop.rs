@@ -65,7 +65,7 @@ impl AnnotationCanvas<'_> {
             draft.end = end;
         }
         self.cache.clear();
-        draft.crop(self.image_size).map_or_else(
+        draft.crop(self.view.image_size).map_or_else(
             || Action::request_redraw().and_capture(),
             |crop| Action::publish(Message::Crop(crop)).and_capture(),
         )
@@ -81,14 +81,14 @@ impl AnnotationCanvas<'_> {
         theme: &Theme,
     ) {
         let Mode::Crop(proposed) = self.mode else {
-            if self.visible.is_some() {
+            if self.view.area.is_some() {
                 guide::fill_outside(frame, viewport.visible(), theme.palette().background);
             }
             return;
         };
 
         let dragged = match gesture {
-            Some(Gesture::Crop(draft)) => draft.crop(self.image_size),
+            Some(Gesture::Crop(draft)) => draft.crop(self.view.image_size),
             _ => None,
         };
         let Some(crop) = dragged.or(proposed).or(self.crop) else {
@@ -113,10 +113,10 @@ fn crop_end(draft: CropDraft, point: Point, viewport: Viewport, shift: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{annotation_canvas::CanvasState, style::RED, tool::Tool, viewport::Navigation};
+    use crate::annotation_canvas::CanvasState;
     use claims::{assert_none, assert_some, assert_some_eq};
     use iced::{
-        Event, Padding, Rectangle,
+        Event, Rectangle,
         keyboard::{Event as KeyboardEvent, Modifiers},
         mouse::{Button, Cursor, Event as MouseEvent},
         widget::canvas::{Cache, Program},
@@ -132,17 +132,8 @@ mod tests {
 
     fn canvas(cache: &Cache) -> AnnotationCanvas<'_> {
         AnnotationCanvas {
-            image_size: Size::new(200.0, 100.0),
-            visible: None,
-            crop: None,
-            navigation: Navigation::Fit,
-            padding: Padding::ZERO,
-            tool: Tool::Rectangle,
             mode: Mode::Crop(None),
-            size: 4,
-            stroke_color: RED,
-            edits: &[],
-            cache,
+            ..AnnotationCanvas::for_test(cache)
         }
     }
 

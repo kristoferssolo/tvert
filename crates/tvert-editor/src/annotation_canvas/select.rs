@@ -106,12 +106,10 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
-    use crate::{
-        annotation::AnnotationDraft, edit::Edit, style::RED, tool::Tool, viewport::Navigation,
-    };
+    use crate::{annotation::AnnotationDraft, edit::Edit, style::RED, tool::Tool};
     use claims::{assert_none, assert_some, assert_some_eq};
     use iced::{
-        Event, Padding, Rectangle, Size, event,
+        Event, Rectangle, Size, event,
         keyboard::{self, Event as KeyboardEvent, Key, Modifiers, key},
         mouse::{Button, Cursor, Event as MouseEvent},
         widget::canvas::Cache,
@@ -144,17 +142,9 @@ mod tests {
 
     fn canvas<'a>(edits: &'a [Edit], cache: &'a Cache) -> AnnotationCanvas<'a> {
         AnnotationCanvas {
-            image_size: Size::new(200.0, 100.0),
-            visible: None,
-            crop: None,
-            padding: Padding::ZERO,
-            navigation: Navigation::Fit,
-            tool: Tool::Rectangle,
             mode: Mode::Select(None),
-            size: 4,
-            stroke_color: RED,
             edits,
-            cache,
+            ..AnnotationCanvas::for_test(cache)
         }
     }
 
@@ -192,7 +182,7 @@ mod tests {
         let mut canvas = canvas(&edits, &cache);
         // Shows image (0, 0)–(40, 100) at (140, 40)–(300, 440) on screen,
         // over the full-image highlighter
-        canvas.visible = Some(Rectangle::new(Point::ORIGIN, Size::new(40.0, 100.0)));
+        canvas.view.area = Some(Rectangle::new(Point::ORIGIN, Size::new(40.0, 100.0)));
         let mut state = None;
 
         let action = assert_some!(canvas.handle_event(

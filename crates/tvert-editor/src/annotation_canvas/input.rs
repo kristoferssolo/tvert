@@ -31,7 +31,7 @@ impl AnnotationCanvas<'_> {
             return Some(action);
         }
 
-        let viewport = self.viewport(bounds)?;
+        let viewport = self.view.viewport(bounds)?;
         let position = cursor.position_from(bounds.position());
 
         match event {
@@ -161,10 +161,10 @@ impl AnnotationCanvas<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{style::RED, tool::Tool, viewport::Navigation};
+    use crate::{style::RED, tool::Tool};
     use claims::{assert_none, assert_some, assert_some_eq};
     use iced::{
-        Color, Padding, Size, event,
+        Color, Size, event,
         keyboard::{self, Modifiers},
         widget::canvas::Cache,
     };
@@ -180,17 +180,8 @@ mod tests {
 
     fn canvas(cache: &Cache, tool: Tool) -> AnnotationCanvas<'_> {
         AnnotationCanvas {
-            image_size: Size::new(200.0, 100.0),
-            visible: None,
-            crop: None,
-            navigation: Navigation::Fit,
-            padding: Padding::ZERO,
             tool,
-            mode: Mode::Draw,
-            size: STROKE_WIDTH,
-            stroke_color: RED,
-            cache,
-            edits: &[],
+            ..AnnotationCanvas::for_test(cache)
         }
     }
 

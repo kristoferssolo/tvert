@@ -28,7 +28,7 @@ impl AnnotationCanvas<'_> {
         bounds: Rectangle,
         cursor: Cursor,
     ) -> Option<Action<Message>> {
-        let viewport = self.viewport(bounds)?;
+        let viewport = self.view.viewport(bounds)?;
         let point = cursor.position_from(bounds.position())?;
         match state.as_mut()? {
             Gesture::Draw(draft) => {
@@ -64,12 +64,10 @@ pub(super) fn draft_position(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        annotation_canvas::CanvasState, mode::Mode, style::RED, tool::Tool, viewport::Navigation,
-    };
+    use crate::{annotation_canvas::CanvasState, style::RED, tool::Tool};
     use claims::{assert_none, assert_some, assert_some_eq};
     use iced::{
-        Event, Padding, Size, event,
+        Event, Size, event,
         keyboard::{Event as KeyboardEvent, Modifiers},
         mouse::{Button, Event as MouseEvent},
         widget::canvas::{Cache, Program},
@@ -85,17 +83,8 @@ mod tests {
 
     fn canvas(cache: &Cache, tool: Tool) -> AnnotationCanvas<'_> {
         AnnotationCanvas {
-            image_size: Size::new(200.0, 100.0),
-            visible: None,
-            crop: None,
-            navigation: Navigation::Fit,
-            padding: Padding::ZERO,
             tool,
-            mode: Mode::Draw,
-            size: 4,
-            stroke_color: RED,
-            edits: &[],
-            cache,
+            ..AnnotationCanvas::for_test(cache)
         }
     }
 

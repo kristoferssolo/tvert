@@ -1,5 +1,5 @@
 use crate::{
-    annotation::{Annotation, AnnotationDraft, InvalidAnnotation},
+    annotation::{Annotation, AnnotationDraft},
     pixel_effect::PixelEffect,
     tool::Tool,
     viewport::Viewport,
@@ -14,6 +14,14 @@ pub enum Edit {
 }
 
 impl Edit {
+    /// Builds the edit, or `None` if its tool cannot use the draft's points
+    pub fn from_draft(draft: AnnotationDraft) -> Option<Self> {
+        Some(match draft.tool {
+            Tool::Pixelate | Tool::Blur => Self::PixelEffect(PixelEffect::from_draft(&draft)?),
+            _ => Self::Annotation(Annotation::from_draft(draft)?),
+        })
+    }
+
     /// Returns the retained drawing, if present
     pub const fn annotation(&self) -> Option<&Annotation> {
         match self {
@@ -70,29 +78,18 @@ pub fn topmost_hit(edits: &[Edit], viewport: Viewport, point: Point) -> Option<u
     edits.iter().rposition(|edit| edit.is_hit(viewport, point))
 }
 
-impl TryFrom<AnnotationDraft> for Edit {
-    type Error = InvalidAnnotation;
-
-    fn try_from(draft: AnnotationDraft) -> Result<Self, Self::Error> {
-        match draft.tool {
-            Tool::Pixelate | Tool::Blur => Ok(Self::PixelEffect(PixelEffect::try_from(&draft)?)),
-            _ => Ok(Self::Annotation(Annotation::try_from(draft)?)),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{hit::TOLERANCE, style::RED};
-    use claims::{assert_ok, assert_some};
+    use claims::assert_some;
     use iced::Size;
     use rstest::rstest;
 
     const IMAGE: Size = Size::new(200.0, 100.0);
 
     fn edit(tool: Tool, points: &[(f32, f32)]) -> Edit {
-        assert_ok!(Edit::try_from(AnnotationDraft {
+        assert_some!(Edit::from_draft(AnnotationDraft {
             tool,
             size: 4,
             stroke_color: RED,

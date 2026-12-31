@@ -131,7 +131,7 @@ mod tests {
     use rstest::rstest;
 
     fn line(color: Color, width: u16, start: Point, end: Point) -> Edit {
-        assert_ok!(Edit::try_from(AnnotationDraft {
+        assert_some!(Edit::from_draft(AnnotationDraft {
             tool: Tool::Line,
             size: width,
             stroke_color: color,
@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn exports_a_pencil_loop_using_its_intermediate_points() {
         let preview = Handle::from_rgba(32, 32, [20, 40, 60, 255].repeat(1024));
-        let annotation = assert_ok!(Edit::try_from(AnnotationDraft {
+        let annotation = assert_some!(Edit::from_draft(AnnotationDraft {
             tool: Tool::Pencil,
             size: 4,
             stroke_color: Color::from_rgb8(255, 0, 0),
@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn fills_a_highlight_without_hiding_the_original_pixels() {
         let preview = Handle::from_rgba(32, 32, [255, 255, 255, 255].repeat(1024));
-        let highlight = assert_ok!(Edit::try_from(AnnotationDraft {
+        let highlight = assert_some!(Edit::from_draft(AnnotationDraft {
             tool: Tool::Highlighter,
             size: 4,
             stroke_color: Color::from_rgb8(255, 255, 0),
@@ -256,7 +256,7 @@ mod tests {
                 Point::new(0.0, 8.0),
                 Point::new(32.0, 8.0),
             ),
-            assert_ok!(Edit::try_from(AnnotationDraft {
+            assert_some!(Edit::from_draft(AnnotationDraft {
                 tool,
                 size,
                 stroke_color: Color::BLACK,

@@ -1,6 +1,6 @@
 use crate::{
     Error,
-    annotation::{AnnotationDraft, InvalidAnnotation},
+    annotation::AnnotationDraft,
     guide, hit,
     viewport::{Viewport, rectangle_between, translate_rectangle},
 };
@@ -16,6 +16,11 @@ pub struct EffectRegion {
 }
 
 impl EffectRegion {
+    pub fn from_draft(draft: &AnnotationDraft) -> Option<Self> {
+        rectangle_between(*draft.points.first()?, *draft.points.last()?)
+            .map(|bounds| Self { bounds })
+    }
+
     pub fn pixel_ranges(&self, size: PixelSize) -> Result<(Range<usize>, Range<usize>), Error> {
         pixel_ranges(self.bounds, size)
     }
@@ -84,20 +89,4 @@ fn pixel_edge(value: f64, extent: u32) -> Result<usize, Error> {
         .clamp(0.0, f64::from(extent))
         .to_usize()
         .ok_or(Error::InvalidViewport)
-}
-
-impl TryFrom<&AnnotationDraft> for EffectRegion {
-    type Error = InvalidAnnotation;
-
-    fn try_from(draft: &AnnotationDraft) -> Result<Self, Self::Error> {
-        let (&start, &end) = draft
-            .points
-            .first()
-            .zip(draft.points.last())
-            .ok_or(InvalidAnnotation)?;
-
-        Ok(Self {
-            bounds: rectangle_between(start, end).ok_or(InvalidAnnotation)?,
-        })
-    }
 }

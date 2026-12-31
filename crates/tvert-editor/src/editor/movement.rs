@@ -149,7 +149,7 @@ mod tests {
         let expected = drafts
             .iter()
             .cloned()
-            .map(|draft| assert_ok!(Edit::try_from(draft)))
+            .map(|draft| assert_some!(Edit::from_draft(draft)))
             .collect::<Vec<_>>();
         assert_eq!(editor.document.edits().len(), expected.len());
 

@@ -109,7 +109,7 @@ mod tests {
     use crate::{
         annotation::AnnotationDraft, edit::Edit, style::RED, tool::Tool, viewport::Navigation,
     };
-    use claims::{assert_none, assert_ok, assert_some, assert_some_eq};
+    use claims::{assert_none, assert_some, assert_some_eq};
     use iced::{
         Event, Padding, Rectangle, Size, event,
         keyboard::{self, Event as KeyboardEvent, Key, Modifiers, key},
@@ -127,7 +127,7 @@ mod tests {
     const GRAB: Point = Point::new(220.0, 240.0);
 
     fn edit(tool: Tool, start: Point, end: Point) -> Edit {
-        assert_ok!(Edit::try_from(AnnotationDraft {
+        assert_some!(Edit::from_draft(AnnotationDraft {
             tool,
             size: 4,
             stroke_color: RED,

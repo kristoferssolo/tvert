@@ -2,11 +2,7 @@ mod region;
 
 pub use region::{EffectRegion, pixel_ranges};
 
-use crate::{
-    Error,
-    annotation::{AnnotationDraft, InvalidAnnotation},
-    tool::Tool,
-};
+use crate::{Error, annotation::AnnotationDraft, tool::Tool};
 use iced::Vector;
 use std::num::NonZeroU32;
 use tvert_image::CapturedImage;
@@ -26,6 +22,23 @@ enum Operation {
 }
 
 impl PixelEffect {
+    /// Builds the effect, or `None` if the draft has no usable region or size
+    pub fn from_draft(draft: &AnnotationDraft) -> Option<Self> {
+        let operation = match draft.tool {
+            Tool::Pixelate => Operation::Pixelate {
+                block_size: NonZeroU32::new(draft.size.into())?,
+            },
+            Tool::Blur => Operation::Blur {
+                sigma: draft.size.into(),
+            },
+            _ => return None,
+        };
+        Some(Self {
+            region: EffectRegion::from_draft(draft)?,
+            operation,
+        })
+    }
+
     /// Returns the selected region in captured-image coordinates
     pub const fn region(&self) -> &EffectRegion {
         &self.region
@@ -54,36 +67,16 @@ impl PixelEffect {
     }
 }
 
-impl TryFrom<&AnnotationDraft> for PixelEffect {
-    type Error = InvalidAnnotation;
-
-    fn try_from(draft: &AnnotationDraft) -> Result<Self, Self::Error> {
-        let operation = match draft.tool {
-            Tool::Pixelate => Operation::Pixelate {
-                block_size: NonZeroU32::new(draft.size.into()).ok_or(InvalidAnnotation)?,
-            },
-            Tool::Blur => Operation::Blur {
-                sigma: draft.size.into(),
-            },
-            _ => return Err(InvalidAnnotation),
-        };
-        Ok(Self {
-            region: EffectRegion::try_from(draft)?,
-            operation,
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use claims::assert_ok;
+    use claims::{assert_ok, assert_some};
     use iced::{Color, Point};
     use tvert_image::PixelSize;
 
     #[test]
     fn includes_fractional_edge_pixels_and_clips_to_the_image() {
-        let effect = assert_ok!(PixelEffect::try_from(&AnnotationDraft {
+        let effect = assert_some!(PixelEffect::from_draft(&AnnotationDraft {
             tool: Tool::Pixelate,
             size: 16,
             stroke_color: Color::BLACK,
@@ -105,7 +98,7 @@ mod tests {
 
     #[test]
     fn applies_the_block_size_retained_by_the_draft() {
-        let effect = assert_ok!(PixelEffect::try_from(&AnnotationDraft {
+        let effect = assert_some!(PixelEffect::from_draft(&AnnotationDraft {
             tool: Tool::Pixelate,
             size: 13,
             stroke_color: Color::BLACK,

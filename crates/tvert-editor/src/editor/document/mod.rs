@@ -164,7 +164,7 @@ mod tests {
     }
 
     fn effect(tool: Tool, x: f32) -> Edit {
-        assert_ok!(Edit::try_from(AnnotationDraft {
+        assert_some!(Edit::from_draft(AnnotationDraft {
             tool,
             size: 4,
             stroke_color: Color::BLACK,
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn deleting_rerenders_the_rest_from_the_original_in_order() {
-        let line = assert_ok!(Edit::try_from(AnnotationDraft {
+        let line = assert_some!(Edit::from_draft(AnnotationDraft {
             tool: Tool::Line,
             size: 2,
             stroke_color: Color::WHITE,

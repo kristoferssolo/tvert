@@ -95,7 +95,7 @@ impl Editor {
         }
         match message {
             Message::AddEdit(draft) => {
-                if let Ok(edit) = Edit::try_from(draft) {
+                if let Some(edit) = Edit::from_draft(draft) {
                     self.update_document(|document| {
                         document.record(Change::Insert(document.edits().len(), edit))
                     });

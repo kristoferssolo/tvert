@@ -94,7 +94,7 @@ impl Program<Message> for AnnotationCanvas<'_> {
             .cache
             .draw_with_bounds(renderer, viewport.bounds, |frame| {
                 if let Some(Gesture::Draw(draft)) = &state.gesture
-                    && let Ok(edit) = Edit::try_from(draft.clone())
+                    && let Some(edit) = Edit::from_draft(draft.clone())
                 {
                     edit.draw_draft(frame, viewport);
                 }

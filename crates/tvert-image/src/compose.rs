@@ -1,4 +1,4 @@
-use image::{RgbaImage, buffer::ConvertBuffer, imageops};
+use image::{RgbaImage, imageops};
 use std::ops::Range;
 
 use crate::{
@@ -17,21 +17,10 @@ pub fn paint(
     let region = RgbaRegion::new(size, x, y)?.ok_or(Error::InvalidPaintBounds)?;
 
     if source.size() == region.size() {
-        return replace(rgba, &region, source.rgba());
+        return region.replace(rgba, source.rgba());
     }
 
-    let resampled = resample(source, region.size())?;
-    replace(rgba, &region, resampled.as_raw())
-}
-
-fn replace(rgba: &mut [u8], region: &RgbaRegion, pixels: &[u8]) -> Result<(), Error> {
-    let row_bytes = region.size().row_bytes()?;
-
-    for (row, source) in region.rows_mut(rgba).zip(pixels.chunks_exact(row_bytes)) {
-        row?.copy_from_slice(source);
-    }
-
-    Ok(())
+    region.replace(rgba, &resample(source, region.size())?)
 }
 
 fn resample(image: &CapturedImage, size: PixelSize) -> Result<RgbaImage, Error> {
@@ -40,10 +29,8 @@ fn resample(image: &CapturedImage, size: PixelSize) -> Result<RgbaImage, Error> 
     let source = premultiplied_region(image.rgba(), &whole)?;
 
     let (width, height) = size.into();
-    let mut scaled = imageops::resize(&source, width, height, imageops::FilterType::Triangle);
-    unpremultiply(&mut scaled);
-
-    Ok(scaled.convert())
+    let scaled = imageops::resize(&source, width, height, imageops::FilterType::Triangle);
+    Ok(unpremultiply(scaled))
 }
 
 #[cfg(test)]

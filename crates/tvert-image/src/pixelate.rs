@@ -1,8 +1,4 @@
-use crate::{
-    Error, PixelSize,
-    color::{average_color, weighted_channels},
-    region::RgbaRegion,
-};
+use crate::{Error, PixelSize, region::RgbaRegion};
 use std::{num::NonZeroU32, ops::Range};
 
 pub fn pixelate(
@@ -34,20 +30,35 @@ pub fn pixelate(
     Ok(())
 }
 
+/// Averages a block with alpha weighting, as straight RGBA
 fn block_color(rgba: &[u8], region: &RgbaRegion) -> Result<[u8; 4], Error> {
     let mut sums = [0u128; 4];
     let mut count = 0u128;
     for row in region.rows(rgba) {
-        for pixel in row?.as_chunks::<4>().0 {
-            for (sum, channel) in sums.iter_mut().zip(weighted_channels(*pixel)?) {
-                *sum = sum
-                    .checked_add(u128::from(channel))
-                    .ok_or(Error::SizeOverflow)?;
+        for &[red, green, blue, alpha] in row?.as_chunks::<4>().0 {
+            for (sum, channel) in sums.iter_mut().zip([red, green, blue, 1]) {
+                let weighted = u32::from(channel).saturating_mul(u32::from(alpha));
+                *sum = sum.saturating_add(u128::from(weighted));
             }
-            count = count.checked_add(1).ok_or(Error::SizeOverflow)?;
+            count = count.saturating_add(1);
         }
     }
-    average_color(sums, count)
+
+    let [red, green, blue, alpha] = sums;
+    if alpha == 0 {
+        return Ok([0; 4]);
+    }
+    let average = |sum: u128, divisor| {
+        sum.checked_div(divisor)
+            .and_then(|value| u8::try_from(value).ok())
+            .ok_or(Error::SizeOverflow)
+    };
+    Ok([
+        average(red, alpha)?,
+        average(green, alpha)?,
+        average(blue, alpha)?,
+        average(alpha, count)?,
+    ])
 }
 
 #[cfg(test)]

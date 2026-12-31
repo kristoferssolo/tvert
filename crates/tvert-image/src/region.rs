@@ -49,4 +49,13 @@ impl RgbaRegion {
             .take(self.rows.len())
             .map(move |row| row.get_mut(columns.clone()).ok_or(Error::SizeOverflow))
     }
+
+    /// Overwrites the region with tightly packed `pixels` of the same size
+    pub fn replace(&self, rgba: &mut [u8], pixels: &[u8]) -> Result<(), Error> {
+        let row_bytes = self.columns.len();
+        for (row, source) in self.rows_mut(rgba).zip(pixels.chunks_exact(row_bytes)) {
+            row?.copy_from_slice(source);
+        }
+        Ok(())
+    }
 }

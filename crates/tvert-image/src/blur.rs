@@ -3,7 +3,7 @@ use crate::{
     premultiplied::{premultiplied_region, unpremultiply},
     region::RgbaRegion,
 };
-use image::{RgbaImage, buffer::ConvertBuffer, imageops};
+use image::imageops;
 use std::ops::Range;
 
 pub fn blur(
@@ -19,20 +19,8 @@ pub fn blur(
 
     let region = RgbaRegion::new(size, x, y)?.ok_or(Error::InvalidBlurBounds)?;
     let source = premultiplied_region(rgba, &region)?;
-    let mut output = imageops::blur(&source, sigma);
-    unpremultiply(&mut output);
-
-    let output: RgbaImage = output.convert();
-    let row_bytes = region.size().row_bytes()?;
-
-    for (row, blurred) in region
-        .rows_mut(rgba)
-        .zip(output.as_raw().chunks_exact(row_bytes))
-    {
-        row?.copy_from_slice(blurred);
-    }
-
-    Ok(())
+    let output = unpremultiply(imageops::blur(&source, sigma));
+    region.replace(rgba, &output)
 }
 
 #[cfg(test)]

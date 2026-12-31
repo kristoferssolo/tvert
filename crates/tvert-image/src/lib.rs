@@ -1,5 +1,4 @@
 mod blur;
-mod color;
 mod compose;
 mod encode;
 mod error;

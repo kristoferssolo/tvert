@@ -100,16 +100,8 @@ impl TryFrom<PixelSize> for (i32, i32) {
     type Error = Error;
 
     fn try_from(size: PixelSize) -> Result<Self, Self::Error> {
-        Ok((
-            size.width
-                .get()
-                .try_into()
-                .map_err(|_| Error::SizeOverflow)?,
-            size.height
-                .get()
-                .try_into()
-                .map_err(|_| Error::SizeOverflow)?,
-        ))
+        let convert = |value: NonZeroU32| value.get().try_into().map_err(|_| Error::SizeOverflow);
+        Ok((convert(size.width)?, convert(size.height)?))
     }
 }
 
@@ -117,16 +109,8 @@ impl TryFrom<PixelSize> for (usize, usize) {
     type Error = Error;
 
     fn try_from(size: PixelSize) -> Result<Self, Self::Error> {
-        Ok((
-            size.width
-                .get()
-                .try_into()
-                .map_err(|_| Error::SizeOverflow)?,
-            size.height
-                .get()
-                .try_into()
-                .map_err(|_| Error::SizeOverflow)?,
-        ))
+        let convert = |value: NonZeroU32| value.get().try_into().map_err(|_| Error::SizeOverflow);
+        Ok((convert(size.width)?, convert(size.height)?))
     }
 }
 

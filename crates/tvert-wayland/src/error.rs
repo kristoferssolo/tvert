@@ -1,6 +1,6 @@
 use crate::OutputId;
 use wayland_client::{
-    ConnectError, DispatchError, WEnum, globals::GlobalError, protocol::wl_shm::Format,
+    ConnectError, DispatchError, Proxy, WEnum, globals::GlobalError, protocol::wl_shm::Format,
 };
 
 /// An error connecting to or communicating with the Wayland compositor
@@ -72,4 +72,11 @@ pub enum Error {
 
     #[error("logical desktop placement is unavailable for output {name:?}")]
     UnknownPlacement { name: String },
+}
+
+/// Returns a bound global, or [`Error::MissingGlobal`] naming its interface
+pub fn require<I: Proxy>(global: Option<&I>) -> Result<&I, Error> {
+    global.ok_or_else(|| Error::MissingGlobal {
+        interface: I::interface().name,
+    })
 }

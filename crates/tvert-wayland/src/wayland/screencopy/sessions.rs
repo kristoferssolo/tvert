@@ -1,15 +1,14 @@
 use crate::{
     Error, OutputId, Wayland,
+    error::require,
     wayland::{
         screencopy::state::{ScreencopyState, ScreencopyStatus},
         shm::ShmBuffer,
     },
 };
 use tvert_image::CapturedImage;
-use wayland_client::{Proxy, WEnum, protocol::wl_shm::WlShm};
-use wayland_protocols_wlr::screencopy::v1::client::{
-    zwlr_screencopy_frame_v1::Flags, zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
-};
+use wayland_client::WEnum;
+use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_frame_v1::Flags;
 
 impl Wayland {
     /// Prepares a screencopy frame and allocates its SHM buffer.
@@ -31,11 +30,7 @@ impl Wayland {
     /// - [`Error::ShmIo`] if creating or sizing the backing file fails;
     /// - [`Error::InvalidScreencopyState`] if preparation encounters an inconsistent capture state.
     pub fn prepare_output_capture(&mut self, output_id: OutputId) -> Result<(), Error> {
-        let Some(manager) = self.state.screencopy_manager.as_ref() else {
-            return Err(Error::MissingGlobal {
-                interface: ZwlrScreencopyManagerV1::interface().name,
-            });
-        };
+        let manager = require(self.state.screencopy_manager.as_ref())?;
 
         let Some(output) = self.state.output_states.get(&output_id) else {
             return Err(Error::UnknownOutput(output_id));
@@ -67,11 +62,7 @@ impl Wayland {
                         return Err(Error::ScreencopyShmUnavailable);
                     };
 
-                    let Some(shm) = self.state.shm.as_ref() else {
-                        return Err(Error::MissingGlobal {
-                            interface: WlShm::interface().name,
-                        });
-                    };
+                    let shm = require(self.state.shm.as_ref())?;
 
                     let queue_handle = self.event_queue.handle();
                     let buffer =

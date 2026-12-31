@@ -56,7 +56,7 @@ pub(super) fn draft_position(
     let end = viewport.clamped_image_position(point)?;
     let constraint = Constraint::for_tool(draft.tool).filter(|_| shift);
     Some(match (constraint, draft.points.first()) {
-        (Some(constraint), Some(&start)) => constraint.apply(start, end, viewport.area()),
+        (Some(constraint), Some(&start)) => constraint.apply(start, end, viewport.area),
         _ => end,
     })
 }

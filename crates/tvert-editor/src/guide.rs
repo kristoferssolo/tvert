@@ -28,10 +28,9 @@ pub fn dashed(frame: &mut Frame, bounds: Rectangle, base: Color, dash: Color) {
 /// Fills the frame outside `inner`, given in frame coordinates
 pub fn fill_outside(frame: &mut Frame, inner: Rectangle, color: Color) {
     let size = frame.size();
-    let Some(inner) = inner.intersection(&Rectangle::with_size(size)) else {
-        frame.fill_rectangle(Point::ORIGIN, size, color);
-        return;
-    };
+    let inner = inner
+        .intersection(&Rectangle::with_size(size))
+        .unwrap_or_default();
     let right = inner.x + inner.width;
     let bottom = inner.y + inner.height;
     let strips = [

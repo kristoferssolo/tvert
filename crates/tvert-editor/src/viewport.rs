@@ -92,7 +92,7 @@ pub struct Viewport {
     pub bounds: Rectangle,
     image_size: Size,
     /// The shown part of the image in captured-image coordinates
-    area: Rectangle,
+    pub area: Rectangle,
     canvas: Rectangle,
     view: Rectangle,
     fit: f32,
@@ -110,11 +110,6 @@ impl Viewport {
             navigation: Navigation::Fit,
         }
         .viewport(canvas)
-    }
-
-    /// The shown part of the image in captured-image coordinates
-    pub const fn area(self) -> Rectangle {
-        self.area
     }
 
     /// The shown part of the image in canvas coordinates

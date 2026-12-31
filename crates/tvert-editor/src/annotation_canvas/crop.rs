@@ -64,7 +64,6 @@ impl AnnotationCanvas<'_> {
         if let Some(end) = point.and_then(|point| crop_end(draft, point, viewport, shift)) {
             draft.end = end;
         }
-        self.cache.clear();
         draft.crop(self.view.image_size).map_or_else(
             || Action::request_redraw().and_capture(),
             |crop| Action::publish(Message::Crop(crop)).and_capture(),
@@ -104,7 +103,7 @@ impl AnnotationCanvas<'_> {
 fn crop_end(draft: CropDraft, point: Point, viewport: Viewport, shift: bool) -> Option<Point> {
     let end = viewport.clamped_image_position(point)?;
     Some(if shift {
-        Constraint::Square.apply(draft.start, end, viewport.area())
+        Constraint::Square.apply(draft.start, end, viewport.area)
     } else {
         end
     })
